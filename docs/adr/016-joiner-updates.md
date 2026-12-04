@@ -1,6 +1,6 @@
 # ADR-016: Joiner updates are a separate feed, written by the database, only for changes the joiner didn't make
 
-**Status:** Proposed
+**Status:** Accepted, Dec 5, 2026. Shipped in PR #115 and running on staging and live
 **Date:** 2026-12-04
 **Deciders:** Christine (product owner)
 **Related:** issue #38 (TP-033, real booking notifications), the organizer activity feed (`organizer_activity`), ADR-014 (untrusted text)

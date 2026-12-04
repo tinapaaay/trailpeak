@@ -19,7 +19,7 @@ One short file per technical decision: the context, the options, why one won, an
 | [013](013-joiner-profile-details.md) | Profile keeps age and emergency contact; each booking keeps its own copy; no health data | Accepted |
 | [014](014-untrusted-text.md) | Treat all typed text and trip details as untrusted: clean on load, escape on display, block inline scripts | Accepted |
 | [015](015-database-migrations.md) | Change the database through numbered migration files recorded in a ledger, applied in the SQL editor | Accepted |
-| [016](016-joiner-updates.md) | Joiner updates are a separate feed, written by the database, only for changes the joiner didn't make | Proposed |
+| [016](016-joiner-updates.md) | Joiner updates are a separate feed, written by the database, only for changes the joiner didn't make | Accepted |
 
 Planned: map provider (parked).
 
