@@ -154,8 +154,15 @@ try {
   });
   await dash();
   await step("Those changes are still there after a reload", async () => {
+    // Wait for the saved state instead of reading once: right after loading, the dashboard may
+    // still be drawing, or reloading itself because the earlier steps changed its saved copy of
+    // the data. If the edit really wasn't saved, this still fails after 15 seconds.
+    await org.waitForFunction(() => {
+      const t = document.querySelector("main")?.innerText || "";
+      return t.includes("Test Booker") && !t.includes("Tset Booker") && /Cancelled outside bookings[\s\S]*Maria Santos/.test(t);
+    }, null, { timeout: 15000 }).catch(() => {});
     const t = await org.locator("main").innerText();
-    if (!t.includes("Test Booker") || t.includes("Tset Booker")) throw new Error("outside booking edit was not saved");
+    if (!t.includes("Test Booker") || t.includes("Tset Booker")) throw new Error(`outside booking edit was not saved (new name ${t.includes("Test Booker") ? "shown" : "missing"}, old name ${t.includes("Tset Booker") ? "still shown" : "gone"}; ${org.url()}; on screen: ${JSON.stringify(t.replace(/\s+/g, " ").slice(0, 300))})`);
     if (!/Cancelled outside bookings[\s\S]*Maria Santos/.test(t)) throw new Error("cancelled outside booking is not listed");
   });
   check("No script errors on either side", errors.length === 0, errors.slice(0, 3));
