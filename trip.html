@@ -649,6 +649,10 @@ renderStatic();
 if (picked) { buildCalendar(); update(); } else noDates();
 // The hash still identifies the trip; the query selects the section to read.
 if (new URLSearchParams(location.search).get("section") === "cancellation-policy") {
+  // On a reload the browser would put back the old scroll position after this runs, measured
+  // against a page that isn't fully drawn yet, leaving the heading under the sticky header. This
+  // page always scrolls to the policy itself, so turn that off.
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   requestAnimationFrame(() => {
     const policy = $("cancellation-policy");
     policy.focus({ preventScroll: true });
