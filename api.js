@@ -159,8 +159,7 @@ TP.sync = async function ({ reload = true } = {}) {
     // their avatar and on My trips. An older database without the table just shows none.
     let updates = 0;
     try {
-      const { count, error } = await TP.db.from("joiner_activity").select("id", { count: "exact", head: true }).is("read_at", null);
-      if (!error) updates = count || 0;
+      updates = await TP.joinerUnreadCount();
     } catch { /* older database */ }
 
     // Re-verify session right before writing to localStorage
@@ -408,10 +407,20 @@ TP.markActivityRead = async (ids = null) => {
   if (error) throw tpErr(error);
 };
 // Joiner updates (TP-065): things that happened to your bookings that you didn't do yourself.
-TP.joinerActivity = async () => {
-  const { data, error } = await TP.db.from("joiner_activity").select("*").order("created_at", { ascending: false }).limit(30);
+// One page, newest first: asks for one extra row so the page knows whether older ones exist
+// (TP-067). The id breaks ties between updates written in the same instant, so pages don't overlap.
+TP.joinerActivity = async (from = 0, size = 10) => {
+  const { data, error } = await TP.db.from("joiner_activity").select("*")
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + size);
   if (error) throw tpErr(error);
-  return data || [];
+  const rows = data || [];
+  return { items: rows.slice(0, size), more: rows.length > size };
+};
+// How many updates are unread in total, not just on the loaded pages.
+TP.joinerUnreadCount = async () => {
+  const { count, error } = await TP.db.from("joiner_activity").select("id", { count: "exact", head: true }).is("read_at", null);
+  if (error) throw tpErr(error);
+  return count || 0;
 };
 TP.markJoinerActivityRead = async (ids = null) => {
   const { error } = await TP.db.rpc("mark_joiner_activity_read", { p_ids: ids });
