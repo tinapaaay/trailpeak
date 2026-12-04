@@ -15,7 +15,7 @@ await db.query('insert into auth.users(id) values ($1),($2)',[org,joiner]);
 await db.query("update profiles set role='organizer',organizer_status='approved',name='Test Organizer',org='Local Trail Test',phone='+63 917 000 1111' where id=$1",[org]);
 await db.query("update profiles set name='Test Joiner',phone='synthetic' where id=$1",[joiner]);
 // Synthetic trip content (the built-in sample trips were removed in #95).
-const details={about:['A local test hike.'],gallery:[['https://images.unsplash.com/photo-1681287622401-9a77374ce790?w=900','Ridge']],hoursNote:'Day hike',groupNote:'One van',trailNote:'Some rope',bring:'Water',who:'Beginners',title:'Local receipt test hike',place:'Nasugbu, Batangas',province:'Batangas',level:'moderate',score:4,masl:811,trailClass:'3',kind:'day',typeLabel:'Day hike',hours:'5–6 hrs',
+const details={itinerary:[],about:['A local test hike.'],gallery:[['https://images.unsplash.com/photo-1681287622401-9a77374ce790?w=900','Ridge']],hoursNote:'Day hike',groupNote:'One van',trailNote:'Some rope',bring:'Water',who:'Beginners',title:'Local receipt test hike',place:'Nasugbu, Batangas',province:'Batangas',level:'moderate',score:4,masl:811,trailClass:'3',kind:'day',typeLabel:'Day hike',hours:'5–6 hrs',
   fee:1499,dp:500,group:10,meet:'2:00 AM',photo:'1681287622401-9a77374ce790',alt:'Mountain ridge',pickups:[{place:'Cubao',time:'2:00 AM'}],incl:[],excl:[],reviews:0,rating:0,reviewList:[]};
 await db.query('insert into trips(id,organizer_id,org_name,details) values ($1,$2,$3,$4)',['receipt-test',org,'Local Trail Test',details]);
 await db.exec(`insert into departures(trip_id,date,capacity) values ('receipt-test','2099-01-01',10);

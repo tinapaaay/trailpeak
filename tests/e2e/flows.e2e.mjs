@@ -57,6 +57,25 @@ try {
   await joiner.goto(`${base}/index.html?testRole=joiner`);
   await joiner.waitForFunction(() => { try { return (JSON.parse(localStorage.getItem("trailpeak.cache.v1"))?.trips || []).length > 0; } catch { return false; } }, null, { timeout: 30000 });
   await joiner.waitForTimeout(800);
+  await step("Checkout cancellation link opens the same trip's policy", async () => {
+    await joiner.goto(`${base}/trip.html#receipt-test`);
+    await joiner.locator("#reserve").click();
+    await joiner.getByRole("link", { name: "cancellation policy", exact: true }).click();
+    await joiner.locator("#cancellation-policy").waitFor();
+    await joiner.waitForFunction(() => document.activeElement?.id === "cancellation-policy");
+    if (new URL(joiner.url()).hash !== "#receipt-test") throw new Error("Policy link selected a different trip");
+    const assertPolicyVisible = async () => {
+      const box = await joiner.locator("#cancellation-policy").boundingBox();
+      if (!box || box.y < 64 || box.y + box.height > 1000) throw new Error("Policy heading hidden behind header or outside viewport");
+    };
+    await assertPolicyVisible();
+    await joiner.reload();
+    await joiner.waitForFunction(() => document.activeElement?.id === "cancellation-policy");
+    await assertPolicyVisible();
+    await joiner.goto(`${base}/trip.html#receipt-test`);
+    await joiner.getByRole("heading", {name: "Local receipt test hike", exact: true}).waitFor();
+    if (await joiner.locator("#cancellation-policy").evaluate(el => el === document.activeElement)) throw new Error("Legacy trip link unexpectedly focused the policy");
+  });
   await trips("TP-LOCAL");
   await step("Joiner sends a DP reference", async () => {
     await joiner.locator("#ref-TP-LOCAL").fill("1012345678");
