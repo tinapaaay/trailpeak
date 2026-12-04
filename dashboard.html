@@ -125,17 +125,7 @@ table.joiners { width: 100%; border-collapse: collapse; min-width: 720px; }
 .expired-holds ul { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-sm); }
 .expired-holds li { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; justify-content: space-between; color: var(--color-secondary); }
 
-/* Activity: what joiners did on your trips (new bookings, cancellations, moves) */
-.activity { margin-bottom: var(--space-xl); }
-.activity-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-sm); }
-.activity-list { list-style: none; padding: 0; margin: 0; background: var(--color-card); border-radius: var(--rounded-lg); }
-.activity-list li { display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-md); align-items: center; justify-content: space-between; padding: var(--space-md) var(--space-lg); border-bottom: 1px solid var(--color-hairline); }
-.activity-list li:last-child { border-bottom: 0; }
-.activity-list li > div { flex: 1 1 260px; display: grid; gap: 2px; }
-.activity-list .meta { color: var(--color-secondary); font-size: 15px; }
-.activity-list li.unread p:first-child { font-weight: 700; }
-.activity-list .empty-list { padding: var(--space-lg); }
-.tag-new { display: inline-block; background: var(--color-tertiary-tint); color: var(--color-tertiary); font: 700 14px/1.2 var(--font-body); border-radius: var(--rounded-sm); padding: var(--space-xs) var(--space-sm); }
+/* Activity list, New tag: shared with My trips, in styles.css */
 .activity-banner { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; background: var(--color-tertiary-tint); color: var(--color-on-surface); border-radius: var(--rounded-md); padding: var(--space-sm) var(--space-md); margin-bottom: var(--space-sm); }
 
 /* Outside bookings (TP-008): the add form and the source tag in the joiner list */

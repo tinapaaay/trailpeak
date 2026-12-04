@@ -1,0 +1,31 @@
+# ADR-016: Joiner updates are a separate feed, written by the database, only for changes the joiner didn't make
+
+**Status:** Proposed
+**Date:** 2026-12-04
+**Deciders:** Christine (product owner)
+**Related:** issue #38 (TP-033, real booking notifications), the organizer activity feed (`organizer_activity`), ADR-014 (untrusted text)
+
+## Context
+
+Organizers had an activity feed; joiners had nothing. When an organizer recorded a DP, cancelled a date or released slots, or a hold expired, the joiner only found out if they happened to open My trips and spotted the change. The joiner is the person who loses out when they miss these.
+
+## Decision
+
+- **A separate table, `joiner_activity`,** shaped like `organizer_activity` (who, trip, date, booking, kind, one plain sentence, read time). Row-level security: a joiner reads only their own rows. Nobody writes or edits rows directly; `mark_joiner_activity_read()` only sets the read time on the caller's own rows.
+- **Written by triggers, never by the website:** on `bookings` (expired, rebooked, released, details overdue, cancelled or moved by someone else), on `dp_receipts` (DP recorded or corrected) and on `departures` (date cancelled, one row per joiner still booked). So every way a change happens (the dashboard, a direct API call, the 5-minute pg_cron job) creates the update.
+- **An update never blocks the change behind it** (TP-066, #118). Triggers run inside the same transaction as the change, so each one catches its own errors: an update that can't be written is logged as a warning and skipped, and the DP record, date cancel or `expire_holds()` run still saves.
+- **Only changes the joiner didn't make.** Cancel and date changes notify only when `auth.uid()` is someone other than the booker. Expiry and overdue details always notify, because the tidy-up that writes them can run during the joiner's own page load.
+- **In-app only.** A list in My trips and a count on the avatar. Email or SMS (#38) can later send the same rows: the events are recorded once, delivery is decided separately.
+- Summaries contain only the joiner's own trip, date and amounts: no other person's name or phone.
+
+## Options considered
+
+- **One shared `activity` table with a `for_role` column.** Fewer tables, but every policy and query has to filter by role, and a mistake leaks an organizer's feed (with joiner names) to a joiner. Rejected: two simple tables are easier to keep private.
+- **Work out updates on the page** by comparing bookings with what the browser saw last time. No database change, but it misses changes made while the joiner used another device, and can't tell who made a change. Rejected.
+- **Notify the joiner about everything, including their own actions.** Simpler trigger, noisier feed: people would learn to ignore it. Rejected.
+
+## Consequences
+
+- Easier: adding email or SMS later (read unsent rows), and adding new kinds (add to the check constraint and the trigger).
+- Harder: every new booking state change should ask "should the joiner hear about this?"
+- Not covered yet: a warning *before* a hold expires (needs a scheduled job and is most useful by SMS or email, so it belongs with #38), and "slots reopened" (#52).

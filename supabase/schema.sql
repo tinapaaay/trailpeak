@@ -2097,3 +2097,151 @@ begin
 end $$;
 revoke all on function public.transition_booking_state from public, anon;
 grant execute on function public.transition_booking_state to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- Joiner updates (TP-065, Dec 2026): the joiner's side of the activity feed. Things that
+-- happen to a joiner's booking that they didn't do themselves: the organizer recorded their
+-- DP, their hold expired, they were rebooked, slots were released, details are overdue, the
+-- organizer cancelled or moved their date. Shown in My trips with a "new" count in the header.
+-- Written only by triggers (never by the website), read only by that joiner (ADR-016).
+-- A joiner's own actions (book, cancel, move, send a DP reference) never notify them.
+-- ---------------------------------------------------------------------------
+create table if not exists public.joiner_activity (
+  id           bigint generated always as identity primary key,
+  user_id      uuid not null references public.profiles (id) on delete cascade,
+  trip_id      text not null,
+  date         date,
+  booking_ref  text,
+  kind         text not null,
+  summary      text not null,
+  created_at   timestamptz not null default now(),
+  read_at      timestamptz
+);
+alter table public.joiner_activity drop constraint if exists joiner_activity_kind_check;
+alter table public.joiner_activity add constraint joiner_activity_kind_check
+  check (kind in ('dp_recorded', 'expired', 'rebooked', 'released', 'details_overdue', 'cancelled', 'moved', 'date_cancelled'));
+create index if not exists joiner_activity_feed on public.joiner_activity (user_id, created_at desc);
+alter table public.joiner_activity enable row level security;
+drop policy if exists "Joiners read their own updates" on public.joiner_activity;
+create policy "Joiners read their own updates" on public.joiner_activity
+  for select using (user_id = auth.uid());
+revoke all on public.joiner_activity from anon, authenticated;
+grant select on public.joiner_activity to authenticated;
+
+-- Changes to a booking. Expiry and overdue details are written whoever's request ran the
+-- tidy-up (it can be the joiner's own page load), so they always notify. Cancel and date
+-- changes notify only when someone other than the joiner made them.
+-- Failure isolation (TP-066): each trigger below catches its own errors. An update that
+-- can't be written is logged as a warning and skipped; the booking change, DP record or
+-- date cancel that caused it still saves (and expire_holds() keeps running for everyone).
+create or replace function public.log_joiner_activity()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare title text; d text; by_other boolean := auth.uid() is distinct from new.user_id;
+        k text; s text;
+begin
+  begin
+  select coalesce(t.details ->> 'title', t.id) into title from public.trips t where t.id = new.trip_id;
+  d := title || ', ' || to_char(new.date, 'Dy, Mon FMDD');
+  if new.status = 'expired' and old.status <> 'expired' then
+    k := 'expired';
+    s := 'Your hold on ' || d || ' expired: no DP reference by the deadline, so your '
+      || case when new.size = 1 then 'slot was' else 'slots were' end
+      || ' released. If you already paid, contact the organizer.';
+  elsif new.status = 'confirmed' and old.status = 'expired' then
+    k := 'rebooked';
+    s := 'The organizer rebooked you on ' || d || '. Your slots are held again.';
+  elsif new.released_at is not null and old.released_at is null then
+    k := 'released';
+    s := case when new.status = 'cancelled'
+           then 'The organizer released your booking on ' || d || ' because joiner details were missing.'
+           else 'The organizer released the unnamed slots in your booking on ' || d || '. You now have '
+             || new.size || case when new.size = 1 then ' slot.' else ' slots.' end end;
+  elsif new.details_alerted_at is not null and old.details_alerted_at is null then
+    k := 'details_overdue';
+    s := 'Joiner details for ' || d || ' are overdue: add '
+      || public.missing_details_text(public.booking_details_missing(new.companions, new.size, new.emergency, new.booker))
+      || ' in My trips, or the organizer may release the slots.';
+  elsif by_other and new.status = 'cancelled' and old.status <> 'cancelled' then
+    k := 'cancelled';
+    s := 'Your booking on ' || d || ' was cancelled. Contact the organizer if you didn''t expect this.';
+  elsif by_other and new.date <> old.date then
+    k := 'moved';
+    s := 'Your booking on ' || title || ' moved from ' || to_char(old.date, 'Dy, Mon FMDD')
+      || ' to ' || to_char(new.date, 'Dy, Mon FMDD') || '.';
+  end if;
+  if k is not null then
+    insert into public.joiner_activity (user_id, trip_id, date, booking_ref, kind, summary)
+    values (new.user_id, new.trip_id, new.date, new.ref, k, s);
+  end if;
+  exception when others then
+    raise warning 'Joiner update not written for booking %: %', new.ref, sqlerrm;
+  end;
+  return new;
+end $$;
+drop trigger if exists log_joiner_activity on public.bookings;
+create trigger log_joiner_activity
+  after update on public.bookings
+  for each row execute function public.log_joiner_activity();
+
+-- The organizer recorded (or corrected) a DP on a joiner's booking. Outside bookings have no
+-- account, so they get nothing.
+create or replace function public.log_joiner_dp()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare b public.bookings; d text;
+begin
+  if new.booking_ref is null then return new; end if;
+  begin
+  select * into b from public.bookings where ref = new.booking_ref;
+  if not found then return new; end if;
+  select coalesce(t.details ->> 'title', t.id) || ', ' || to_char(b.date, 'Dy, Mon FMDD') into d
+    from public.trips t where t.id = b.trip_id;
+  insert into public.joiner_activity (user_id, trip_id, date, booking_ref, kind, summary)
+  values (b.user_id, b.trip_id, b.date, b.ref, 'dp_recorded',
+    case when new.amount = 0 then 'The organizer corrected your DP record for ' || d || ': no DP recorded now.'
+         when new.amount >= b.dp then 'DP received: the organizer recorded your ₱' || to_char(new.amount, 'FM999,999') || ' DP for ' || d || '.'
+         else 'The organizer recorded ₱' || to_char(new.amount, 'FM999,999') || ' of your ₱' || to_char(b.dp, 'FM999,999') || ' DP for ' || d || '.' end);
+  exception when others then
+    raise warning 'Joiner update not written for DP receipt on %: %', new.booking_ref, sqlerrm;
+  end;
+  return new;
+end $$;
+drop trigger if exists log_joiner_dp on public.dp_receipts;
+create trigger log_joiner_dp
+  after insert on public.dp_receipts
+  for each row execute function public.log_joiner_dp();
+
+-- The organizer cancelled a date: every joiner still booked on it hears about it.
+create or replace function public.log_joiner_date_cancelled()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  begin
+  if new.status = 'cancelled' and old.status <> 'cancelled' then
+    insert into public.joiner_activity (user_id, trip_id, date, booking_ref, kind, summary)
+    select b.user_id, b.trip_id, b.date, b.ref, 'date_cancelled',
+           'The organizer cancelled ' || coalesce(t.details ->> 'title', t.id) || ', ' || to_char(b.date, 'Dy, Mon FMDD')
+           || '. Contact them about another date or a refund of your DP.'
+      from public.bookings b join public.trips t on t.id = b.trip_id
+     where b.trip_id = new.trip_id and b.date = new.date and b.status = 'confirmed';
+  end if;
+  exception when others then
+    raise warning 'Joiner updates not written for cancelled date % %: %', new.trip_id, new.date, sqlerrm;
+  end;
+  return new;
+end $$;
+drop trigger if exists log_joiner_date_cancelled on public.departures;
+create trigger log_joiner_date_cancelled
+  after update on public.departures
+  for each row execute function public.log_joiner_date_cancelled();
+
+-- Mark the signed-in joiner's updates as read: all of them, or only the ids given.
+create or replace function public.mark_joiner_activity_read(p_ids bigint[] default null)
+returns int language sql security definer set search_path = public as $$
+  with done as (
+    update public.joiner_activity set read_at = now()
+     where user_id = auth.uid() and read_at is null and (p_ids is null or id = any (p_ids))
+    returning 1)
+  select count(*)::int from done;
+$$;
+revoke all on function public.log_joiner_activity, public.log_joiner_dp, public.log_joiner_date_cancelled,
+  public.mark_joiner_activity_read from public, anon, authenticated;
+grant execute on function public.mark_joiner_activity_read to authenticated;
