@@ -142,6 +142,7 @@
 .going .org-avatar { width: 32px; height: 32px; background: var(--color-surface); }
 .policy { background: var(--color-card); border-radius: var(--rounded-lg); padding: var(--space-lg); display: grid; gap: var(--space-sm); max-width: 68ch; }
 .policy li { margin-left: var(--space-md); }
+#cancellation-policy { scroll-margin-top: 120px; }
 .help-steps { display: grid; gap: var(--space-sm); padding-left: var(--space-md); }
 
 .org-card { display: grid; grid-template-columns: auto 1fr; gap: var(--space-md); align-items: center; }
@@ -182,6 +183,7 @@
 .btn-on-dark { background: var(--color-surface); color: var(--color-primary); width: 100%; }
 .btn-on-dark:hover { background: var(--color-neutral); }
 .fine { font-size: 15px; line-height: 1.5; color: var(--color-border); }
+.book .fine a { color: var(--color-surface); }
 
 /* Phone: fixed bar at the bottom that jumps to the booking panel */
 .mobile-bar { display: none; }
@@ -342,7 +344,7 @@
       </section>
 
       <section class="section">
-        <h2>Cancellation policy</h2>
+        <h2 id="cancellation-policy" tabindex="-1">Cancellation policy</h2>
         <div class="policy">
           <ul>
             <li><strong>Bad weather or trail closure</strong> (PAGASA signal no. 1 or higher, or an LGU closure): move to another date or get your DP back.</li>
@@ -645,6 +647,14 @@ window.addEventListener("hashchange", () => location.reload());
 
 renderStatic();
 if (picked) { buildCalendar(); update(); } else noDates();
+// The hash still identifies the trip; the query selects the section to read.
+if (new URLSearchParams(location.search).get("section") === "cancellation-policy") {
+  requestAnimationFrame(() => {
+    const policy = $("cancellation-policy");
+    policy.focus({ preventScroll: true });
+    policy.scrollIntoView({ block: "start" });
+  });
+}
 </script>
 </body>
 </html>

@@ -211,7 +211,7 @@ function start() {
   $("sum-img").src = img(T.photo);
   $("sum-h").textContent = T.title;
   $("sum-place").textContent = `${T.place} · by ${T.org}`;
-  $("agree-text").innerHTML = `I agree to this trip's <a href="trip.html#${T.id}">cancellation policy</a>: if I cancel less than 7 days before, or don't show up, the DP isn't refunded.`;
+  $("agree-text").innerHTML = `I agree to this trip's <a href="trip.html?section=cancellation-policy#${encodeURIComponent(T.id)}">cancellation policy</a>: if I cancel less than 7 days before, or don't show up, the DP isn't refunded.`;
   if (user.phone) $("wnum").value = digits(user.phone).slice(2);
   // Tell joiners the hold rule before they book (TP-011), from the same settings the server uses.
   TP.holdSettings().then(h => {

@@ -687,3 +687,8 @@ On the staging environment (`?env=staging`) every page shows one full-width bar 
 
 ## Private account photo (TP-042)
 The existing 44px round header avatar and a matching avatar beside the My trips heading show the signed-in person's Google photo. Initials remain underneath and show when the URL is absent, hidden or fails. My trips uses the existing inline link-button and note styles for “Use initials” / “Use Google photo”, a saving status and retry error. The choice is stored in Auth metadata and applies across devices after sync. A Google profile link defines the change path. Photos are private to the account: no joiner-list, review, public organizer or trip-card photo is introduced.
+
+
+### Direct cancellation-policy link
+
+The checkout policy link keeps the trip identifier in the hash and adds `?section=cancellation-policy`. The trip page focuses its Cancellation policy heading after rendering and scrolls it into view, with 120px of scroll margin for the sticky header and staging bar. Existing `trip.html#<trip-id>` links still open normally. Help links inside the dark booking panel use the `surface` text color for readable contrast. Policy wording and booking behavior are unchanged.
