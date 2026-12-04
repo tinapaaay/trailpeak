@@ -75,7 +75,7 @@ function renderOwnAvatars() {
   const user = getUser();
   if (!user) return;
   document.querySelectorAll("[data-own-avatar]").forEach(slot => {
-    const badge = slot.querySelector(".acct-count");   // unread Updates count: keep it on top
+    const badge = slot.querySelector?.(".acct-count");   // unread Updates count: keep it on top
     slot.textContent = initialsOf(user.name);
     const url = avatarUrl(user.avatarUrl);
     if (!url || user.photoHidden) { if (badge) slot.append(badge); return; }
