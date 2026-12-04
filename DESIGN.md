@@ -688,4 +688,4 @@ The existing 44px round header avatar and a matching avatar beside the My trips 
 
 ### Direct cancellation-policy link
 
-The checkout policy link keeps the trip identifier in the hash and adds `?section=cancellation-policy`. The trip page focuses its Cancellation policy heading after rendering and scrolls it into view, with 120px of scroll margin for the sticky header and staging bar. Existing `trip.html#<trip-id>` links still open normally. Policy wording and booking behavior are unchanged.
+The checkout policy link keeps the trip identifier in the hash and adds `?section=cancellation-policy`. The trip page focuses its Cancellation policy heading after rendering and scrolls it into view, with 120px of scroll margin for the sticky header and staging bar. Existing `trip.html#<trip-id>` links still open normally. Help links inside the dark booking panel use the `surface` text color for readable contrast. Policy wording and booking behavior are unchanged.
