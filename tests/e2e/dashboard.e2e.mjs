@@ -96,6 +96,25 @@ try {
   await joiner.locator("#upd-list li").first().waitFor({ timeout: 30000 });
   check("It stays read after a reload", await newCount() === n0 - 1, `${await newCount()} vs ${n0 - 1}`);
 
+  // 3c. More than one page of updates (TP-067): every unread one can be reached and opened, and
+  // the count reaches 0 without "Mark all as read".
+  const items = () => joiner.locator("#upd-list li").count();
+  check("The first page shows 10 updates, with 'Show older updates'", await items() === 10 && await joiner.locator("#upd-more").isVisible(), await items());
+  await joiner.locator("#upd-more").click();
+  await joiner.waitForFunction(() => document.querySelectorAll("#upd-list li").length > 10, null, { timeout: 10000 });
+  check("'Show older updates' loads the rest and then hides", await items() > 10 && !(await joiner.locator("#upd-more").isVisible()), await items());
+  check("...moving focus to the first older update", await joiner.evaluate(() => document.activeElement === document.querySelectorAll("#upd-list li")[10]));
+  for (let left = await newCount(); left > 0; left--) {
+    await joiner.locator("#upd-list li.unread [data-upd]").first().click();
+    await joiner.waitForFunction(n => !new RegExp(`\\b${n} new`).test(document.querySelector("#upd-h").innerText), left, { timeout: 10000 });
+  }
+  check("Opening each one (View booking or Mark as read) brings the count to 0", await newCount() === 0 && await joiner.locator("#upd-list li.unread").count() === 0, await joiner.locator("#upd-h").innerText());
+  check("...and clears the avatar count and the tab title", !(await joiner.locator(".acct-count").count()) && (await joiner.title()).startsWith("My trips"), await joiner.title());
+  await joiner.waitForTimeout(500);
+  await joiner.reload();
+  await joiner.locator("#upd-list li").first().waitFor({ timeout: 30000 });
+  check("All still read after a reload", await newCount() === 0 && !(await joiner.locator("#upd-read").isVisible()), await joiner.locator("#upd-h").innerText());
+
   // 4. Slots can't go below the joiners booked (7) or above the group size (10); 8 is fine.
   await page.locator('[data-slots="receipt-test|2099-01-01"]').click();
   const cap = page.locator("#cap-in-receipttest20990101");

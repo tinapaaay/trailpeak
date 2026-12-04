@@ -37,6 +37,13 @@ insert into trips(id,organizer_id,org_name,details) values ('old-test','${org}',
 update trips set status='archived' where id='old-test';
 insert into outside_bookings(request_id,trip_id,date,created_by,name,size,pickup,pickup_time,source)
 values (gen_random_uuid(),'receipt-test','2099-01-01','${org}','Tset Booker',2,'Cubao','2 AM','messenger');`);
+// Joiner updates (TP-067): 13 older ones, so with the "DP received" the dashboard test adds (and
+// the expired hold and overdue details the page's own tidy-up adds) there are more than one page. Three are about a booking that isn't in My trips
+// (no "View booking", so they get "Mark as read").
+await db.query(`insert into joiner_activity(user_id,trip_id,date,booking_ref,kind,summary,created_at)
+  select $1,'receipt-test','2099-01-01',case when i<=3 then 'TP-GONE' else 'TP-LOCAL' end,'dp_recorded',
+         'Older test update '||i||': the organizer recorded part of your DP.',now()-make_interval(hours=>i)
+    from generate_series(13,1,-1) i`,[joiner]);
 // Hostile mode (tests/e2e/xss.e2e.mjs): every piece of text people can type becomes an attack string.
 if(process.env.PREVIEW_HOSTILE){
  const X=`x'"><img src=x data-xss=1 onerror=window.__xss=1>`;
@@ -48,6 +55,7 @@ if(process.env.PREVIEW_HOSTILE){
  await db.query("update bookings set pickup=$1,pickup_time=$1,display_name=$1,listed=true,note=$1,names=$1,companions=$2::jsonb,emergency=$3::jsonb",[X,JSON.stringify([{name:X,age:'minor',guardian:1,relation:X,phone:X}]),JSON.stringify({name:X,relation:X,phone:X})]);
  await db.query("update outside_bookings set name=$1,pickup=$1,pickup_time=$1",[X]);
  await db.query("update organizer_activity set summary=$1",[X]);
+ await db.query("update joiner_activity set summary=$1",[X]);
  await db.query("insert into reviews(booking_ref,trip_id,user_id,stars,body,display_name) values ('TP-OLD','receipt-test',$1,5,$2,$2) on conflict do nothing",[joiner,X]);
 }
 const bridge=`window.TRAILPEAK_SUPABASE={url:'local-test',anonKey:'local-test'};
@@ -55,7 +63,7 @@ const testJoiner=new URLSearchParams(location.search).get('testRole')==='joiner'
 const testId=testJoiner?'${joiner}':'${org}';
 if(JSON.parse(localStorage.getItem('trailpeak.user')||'null')?.id!==testId)localStorage.setItem('trailpeak.user',JSON.stringify({id:testId,name:testJoiner?'Test Joiner':'Test Organizer',role:testJoiner?'joiner':'organizer',org:'Local Trail Test'}));
 async function request(payload){return (await fetch('/test-api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,user:testId})})).json();}
-window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:testId,email:'synthetic@example.test'}}}})},rpc:async(name,args)=>request({name,args}),from:(table)=>{const q={table,filters:[]};const b={select:(cols,opt)=>{if(opt?.count)q.count=true;return b},update:(vals)=>{q.update=vals;return b},insert:(vals)=>{q.insert=vals;return b},eq:(key,value)=>{q.filters.push([key,value]);return b},order:(key,opt)=>{q.order=key;q.desc=opt?.ascending===false;return b},is:(key)=>{q.isNull=key;return b},limit:()=>b,single:()=>{q.single=true;return b},then:(yes,no)=>request(q).then(yes,no)};return b}})};`;
+window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:testId,email:'synthetic@example.test'}}}})},rpc:async(name,args)=>request({name,args}),from:(table)=>{const q={table,filters:[]};const b={select:(cols,opt)=>{if(opt?.count)q.count=true;return b},update:(vals)=>{q.update=vals;return b},insert:(vals)=>{q.insert=vals;return b},eq:(key,value)=>{q.filters.push([key,value]);return b},order:(key,opt)=>{(q.orders||=[]).push([key,opt?.ascending===false]);return b},is:(key)=>{q.isNull=key;return b},limit:()=>b,range:(from,to)=>{q.range=[from,to];return b},single:()=>{q.single=true;return b},then:(yes,no)=>request(q).then(yes,no)};return b}})};`;
 let queue=Promise.resolve();
 const server=http.createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://localhost');
@@ -80,8 +88,9 @@ const server=http.createServer(async(req,res)=>{try{
    }else{
     if(!['profiles','trips','departures','bookings','reviews','outside_bookings','dp_receipts','organizer_activity','joiner_activity','app_settings','outside_booking_changes','departure_checks'].includes(q.table))throw Error('Unexpected table');
     const filters=q.filters||[];for(const[k]of filters)if(!['id','user_id','status','outside_id'].includes(k))throw Error('Unexpected filter');
-    const order=q.order;if(order&&!['revision','created_at','date','id'].includes(order))throw Error('Unexpected order');
-    result=await db.query('select * from '+q.table+(filters.length?' where '+filters.map(([k],i)=>k+'=$'+(i+1)).join(' and '):'')+(order?' order by '+order+(q.desc?' desc':''):' '),filters.map(([,v])=>v));
+    const orders=q.orders||[];for(const[k]of orders)if(!['revision','created_at','date','id'].includes(k))throw Error('Unexpected order');
+    const range=q.range&&!q.count?q.range.map(Number):null;if(range&&!range.every(Number.isInteger))throw Error('Unexpected range');
+    result=await db.query('select * from '+q.table+(filters.length?' where '+filters.map(([k],i)=>k+'=$'+(i+1)).join(' and '):'')+(orders.length?' order by '+orders.map(([k,d])=>k+(d?' desc':'')).join(','):' ')+(range?` offset ${range[0]} limit ${range[1]-range[0]+1}`:''),filters.map(([,v])=>v));
    }
    if(q.count)return {data:null,count:result.rows.filter(r=>!q.isNull||r[q.isNull]==null).length,error:null};
    return {data:q.single||['record_dp_receipt','add_outside_booking','edit_outside_booking','cancel_outside_booking'].includes(q.name)?result.rows[0]:result.rows,error:null};

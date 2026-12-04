@@ -118,6 +118,7 @@ textarea.input { width: 100%; resize: vertical; }
         <button type="button" class="link-btn" id="upd-read" hidden>Mark all as read</button>
       </div>
       <ol class="activity-list" id="upd-list"></ol>
+      <button type="button" class="btn btn-secondary label-caps upd-more" id="upd-more" hidden>Show older updates</button>
     </section>
     <section aria-labelledby="up-h"><h2 class="sr" id="up-h">Upcoming trips</h2><div id="upcoming"></div></section>
     <section id="past-sec" hidden aria-labelledby="past-h"><h2 id="past-h" style="margin-bottom:var(--space-md)">Past trips</h2><div id="past" style="display:grid;gap:var(--space-md)"></div></section>
@@ -166,43 +167,72 @@ else {
 }
 
 // Updates (TP-065): what happened to your bookings that you didn't do yourself (the organizer
-// recorded your DP, your hold expired, your date was cancelled…). Newest first; each one stays
-// "New" until you open its booking or mark all as read.
-let updates = [];
+// recorded your DP, your hold expired, your date was cancelled…). Newest first, 10 at a time with
+// "Show older updates" (TP-067). Each one stays "New" until you open it or mark all as read. The
+// "new" count is the database's total, so it matches what you can reach in the list.
+const UPD_PAGE = 10;
+let updates = [], updUnread = 0, updMore = false;
 const updTime = v => new Date(v).toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 function renderUpdates() {
-  const n = updates.filter(a => !a.read_at).length, refs = new Set(getBookings().map(b => b.ref));
+  const n = updUnread, refs = new Set(getBookings().map(b => b.ref));
   $("upd-sec").hidden = !updates.length;
   $("upd-h").textContent = n ? `Updates · ${n} new` : "Updates";
   $("upd-read").hidden = !n;
+  $("upd-more").hidden = !updMore;
   document.title = `${n ? `(${n}) ` : ""}My trips · TrailPeak`;
-  $("upd-list").innerHTML = updates.slice(0, 10).map(a => `<li class="${a.read_at ? "" : "unread"}"><div><p>${esc(a.summary)}</p>`
+  // An update whose booking isn't in My trips any more can't be opened, so it gets "Mark as read".
+  $("upd-list").innerHTML = updates.map(a => `<li class="${a.read_at ? "" : "unread"}" data-upd-item="${esc(String(a.id))}" tabindex="-1"><div><p>${esc(a.summary)}</p>`
     + `<p class="meta">${a.read_at ? "" : '<span class="tag-new">New</span> '}${esc(updTime(a.created_at))}</p></div>`
-    + (refs.has(a.booking_ref) ? `<button type="button" class="btn btn-secondary label-caps" data-upd="${esc(String(a.id))}" data-upd-ref="${esc(a.booking_ref)}">View booking<span class="sr"> for ${esc(a.date ? nice(a.date) : a.booking_ref)}</span></button>` : "")
+    + (refs.has(a.booking_ref) ? `<button type="button" class="btn btn-secondary label-caps" data-upd="${esc(String(a.id))}" data-upd-ref="${esc(a.booking_ref)}">View booking<span class="sr"> for ${esc(a.date ? nice(a.date) : a.booking_ref)}</span></button>`
+      : a.read_at ? "" : `<button type="button" class="link-btn" data-upd="${esc(String(a.id))}">Mark as read<span class="sr">: ${esc(a.summary)}</span></button>`)
     + `</li>`).join("");
   // Keep the count on the avatar in step.
   const u = getUser();
   if (u && (Number(u.updates) || 0) !== n) { setUser({ ...u, updates: n }); renderAccount(); renderOwnAvatars(); }
 }
-if (user) TP.joinerActivity().then(list => { updates = list; renderUpdates(); }).catch(() => { /* older database: no updates */ });
+// First page (with the unread total), or the next older page. Updates already shown are skipped,
+// in case a new one arrived in between and shifted the pages.
+async function loadUpdates(older = false) {
+  const [page, unread] = await Promise.all([TP.joinerActivity(older ? updates.length : 0, UPD_PAGE), older ? updUnread : TP.joinerUnreadCount()]);
+  const seen = new Set(older ? updates.map(a => a.id) : []);
+  const added = page.items.filter(a => !seen.has(a.id));
+  updates = older ? updates.concat(added) : added;
+  updMore = page.more; updUnread = unread;
+  renderUpdates();
+  return added;
+}
+if (user) loadUpdates().catch(() => { /* older database: no updates */ });
 document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-upd], #upd-read"); if (!t) return;
+  const t = e.target.closest("[data-upd], #upd-read, #upd-more"); if (!t) return;
   const now = new Date().toISOString();
-  if (t.id === "upd-read") {
-    const was = updates.map(a => a.read_at);
-    updates.forEach(a => { a.read_at = a.read_at || now; });
-    renderUpdates(); $("upd-h").tabIndex = -1; $("upd-h").focus();
-    try { await TP.markJoinerActivityRead(); $("live").textContent = "All updates marked as read."; }
-    catch (err) { updates.forEach((a, i) => { a.read_at = was[i]; }); renderUpdates(); $("live").textContent = `Couldn't mark them as read: ${err.message}`; }
+  if (t.id === "upd-more") {
+    t.disabled = true; t.textContent = "Loading…";
+    try {
+      const added = await loadUpdates(true);
+      // Move focus to the first older update, so keyboard and screen-reader users continue there.
+      if (added.length) document.querySelector(`[data-upd-item="${added[0].id}"]`)?.focus();
+      $("live").textContent = `Showing ${updates.length} updates${updMore ? "" : ": that's all of them"}.`;
+    } catch (err) { $("live").textContent = `Couldn't load older updates: ${err.message}`; }
+    finally { t.disabled = false; t.textContent = "Show older updates"; }
     return;
   }
-  // Opening an update takes you to its booking and marks it read (shown at once; undone if saving fails).
-  document.getElementById(`bh-${t.dataset.updRef}`)?.focus();
+  if (t.id === "upd-read") {
+    const was = updates.map(a => a.read_at), wasN = updUnread;
+    updates.forEach(a => { a.read_at = a.read_at || now; }); updUnread = 0;
+    renderUpdates(); $("upd-h").tabIndex = -1; $("upd-h").focus();
+    try { await TP.markJoinerActivityRead(); $("live").textContent = "All updates marked as read."; }
+    catch (err) { updates.forEach((a, i) => { a.read_at = was[i]; }); updUnread = wasN; renderUpdates(); $("live").textContent = `Couldn't mark them as read: ${err.message}`; }
+    return;
+  }
+  // Opening an update takes you to its booking and marks it read (shown at once; undone if saving
+  // fails). "Mark as read" (no booking to open) keeps focus on that update.
   const item = updates.find(a => String(a.id) === t.dataset.upd);
+  if (t.dataset.updRef) document.getElementById(`bh-${t.dataset.updRef}`)?.focus();
   if (item && !item.read_at) {
-    item.read_at = now; renderUpdates();
+    item.read_at = now; updUnread = Math.max(0, updUnread - 1); renderUpdates();
+    if (!t.dataset.updRef) { document.querySelector(`[data-upd-item="${item.id}"]`)?.focus(); $("live").textContent = "Marked as read."; }
     try { await TP.markJoinerActivityRead([item.id]); }
-    catch (err) { item.read_at = null; renderUpdates(); $("live").textContent = `Couldn't mark it as read: ${err.message}`; }
+    catch (err) { item.read_at = null; updUnread++; renderUpdates(); $("live").textContent = `Couldn't mark it as read: ${err.message}`; }
   }
 });
 
