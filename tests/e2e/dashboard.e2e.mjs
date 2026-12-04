@@ -80,6 +80,22 @@ try {
   const jtext = await jcard.innerText();
   check("The joiner's My trips shows the recorded DP", /₱1,500 \/ ₱1,500/.test(jtext), jtext.slice(0, 300));
 
+  // 3b. ...and gets an update about it (TP-065), counted on their avatar until they open it.
+  const upd = joiner.locator("#upd-list li", { hasText: "DP received" }).first();
+  await upd.waitFor({ timeout: 15000 }).catch(() => {});
+  check("The joiner gets a 'DP received' update in My trips", await upd.count() > 0 && /New/.test(await upd.innerText()), await joiner.locator("#upd-sec").innerText().catch(() => "no Updates section"));
+  const newCount = async () => Number((await joiner.locator("#upd-h").innerText()).match(/(\d+) new/)?.[1] || 0);
+  const n0 = await newCount();
+  const avatarCount = await joiner.waitForFunction(n => document.querySelector(".acct-count")?.textContent === String(n), n0, { timeout: 10000 }).then(() => true, () => false);
+  check("The avatar shows the same count", avatarCount && n0 > 0, `${n0} vs ${await joiner.locator(".acct-count").textContent().catch(() => "none")}`);
+  await upd.locator("[data-upd]").click();
+  check("Opening it focuses the booking", await joiner.evaluate(() => document.activeElement?.id?.startsWith("bh-")));
+  await joiner.waitForFunction(n => !new RegExp(`\\b${n} new`).test(document.querySelector("#upd-h").innerText), n0, { timeout: 10000 });
+  await joiner.waitForTimeout(500);
+  await joiner.reload();
+  await joiner.locator("#upd-list li").first().waitFor({ timeout: 30000 });
+  check("It stays read after a reload", await newCount() === n0 - 1, `${await newCount()} vs ${n0 - 1}`);
+
   // 4. Slots can't go below the joiners booked (7) or above the group size (10); 8 is fine.
   await page.locator('[data-slots="receipt-test|2099-01-01"]').click();
   const cap = page.locator("#cap-in-receipttest20990101");

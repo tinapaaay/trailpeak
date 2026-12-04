@@ -155,6 +155,13 @@ TP.sync = async function ({ reload = true } = {}) {
       const { count } = await TP.db.from("organizer_activity").select("id", { count: "exact", head: true }).is("read_at", null);
       unread = count || 0;
     }
+    // Everyone: how many of their own booking updates (TP-065) are unread, for the count on
+    // their avatar and on My trips. An older database without the table just shows none.
+    let updates = 0;
+    try {
+      const { count, error } = await TP.db.from("joiner_activity").select("id", { count: "exact", head: true }).is("read_at", null);
+      if (!error) updates = count || 0;
+    } catch { /* older database */ }
 
     // Re-verify session right before writing to localStorage
     const { data: { session: freshSession } } = await TP.db.auth.getSession();
@@ -165,7 +172,7 @@ TP.sync = async function ({ reload = true } = {}) {
       return;
     }
 
-    if (profile) setUser(tpUser(profile, session.user.email, unread, session.user));
+    if (profile) setUser({ ...tpUser(profile, session.user.email, unread, session.user), updates });
     if (typeof renderAccount === "function") renderAccount();
     if (typeof renderOwnAvatars === "function") renderOwnAvatars();
 
@@ -398,6 +405,16 @@ TP.activity = async () => {
 };
 TP.markActivityRead = async (ids = null) => {
   const { error } = await TP.db.rpc("mark_activity_read", { p_ids: ids });
+  if (error) throw tpErr(error);
+};
+// Joiner updates (TP-065): things that happened to your bookings that you didn't do yourself.
+TP.joinerActivity = async () => {
+  const { data, error } = await TP.db.from("joiner_activity").select("*").order("created_at", { ascending: false }).limit(30);
+  if (error) throw tpErr(error);
+  return data || [];
+};
+TP.markJoinerActivityRead = async (ids = null) => {
+  const { error } = await TP.db.rpc("mark_joiner_activity_read", { p_ids: ids });
   if (error) throw tpErr(error);
 };
 // Joiner: "I've sent the DP" with the GCash/Maya reference. Stops the hold clock (TP-011).

@@ -75,15 +75,17 @@ function renderOwnAvatars() {
   const user = getUser();
   if (!user) return;
   document.querySelectorAll("[data-own-avatar]").forEach(slot => {
+    const badge = slot.querySelector(".acct-count");   // unread Updates count: keep it on top
     slot.textContent = initialsOf(user.name);
     const url = avatarUrl(user.avatarUrl);
-    if (!url || user.photoHidden) return;
+    if (!url || user.photoHidden) { if (badge) slot.append(badge); return; }
     const image = document.createElement("img");
     image.alt = ""; // The enclosing account control/greeting supplies the name.
     image.referrerPolicy = "no-referrer";
     image.onerror = () => image.remove(); // Initials stay visible underneath.
     image.src = url;
     slot.append(image);
+    if (badge) slot.append(badge);
   });
 }
 function renderPhotoPreference() {
@@ -176,15 +178,17 @@ function renderAccount() {
     actions.classList.remove("is-organizer");
     actions.querySelectorAll(".dash-link").forEach(el => el.remove());
   }
+  // Joiner updates (TP-065): unread changes to this person's own bookings.
+  const updates = Number(user.updates) || 0;
   const role = user.role === "organizer"
     ? `Organizer · ${escapeHtml(user.org || "")}${user.idVerified ? ` · ID verified (${DEMO_CHECK})` : ""}`
     : user.organizerStatus === "pending" ? "Joiner · organizer application in review" : "Joiner";
   slot.outerHTML = `<details class="acct">
-    <summary class="avatar label-caps" data-own-avatar aria-label="Account: ${escapeHtml(user.name)}">${escapeHtml(initialsOf(user.name))}</summary>
+    <summary class="avatar label-caps" data-own-avatar aria-label="Account: ${escapeHtml(user.name)}${updates ? `, ${updates} new ${updates === 1 ? "update" : "updates"}` : ""}">${escapeHtml(initialsOf(user.name))}${updates ? `<span class="acct-count" aria-hidden="true">${updates > 99 ? "99+" : updates}</span>` : ""}</summary>
     <div class="acct-menu">
       <p class="acct-name">${escapeHtml(user.name)}</p>
       <p class="meta">${role}</p>
-      <a class="btn btn-${user.role === "organizer" ? "secondary" : "primary"} label-caps" href="mytrips.html">My trips</a>
+      <a class="btn btn-${user.role === "organizer" ? "secondary" : "primary"} label-caps" href="mytrips.html">My trips${updates ? `<span class="count" aria-hidden="true">${updates > 99 ? "99+" : updates}</span><span class="sr">, ${updates} new</span>` : ""}</a>
       <a class="btn btn-secondary label-caps" href="profile.html">Profile</a>
       ${user.role === "organizer" ? '<a class="btn btn-primary label-caps" href="dashboard.html">Dashboard</a><a class="btn btn-secondary label-caps" href="organize.html">Post a trip</a>' : `<a class="btn btn-secondary label-caps" href="organizer-signup.html">${user.organizerStatus === "pending" ? "Application status" : "Become an organizer"}</a>`}
       <button type="button" class="btn btn-secondary label-caps" id="signout">Sign out</button>
