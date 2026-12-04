@@ -101,6 +101,27 @@ r = await as(A, `select (public.release_overdue_booking('TP-NEAR','No reply sinc
 f = await feed(J, "TP-NEAR");
 check("Organizer releases the unnamed slot: 'released', with the slots left", r.ok && f.length === 2 && f[1].kind === "released" && /You now have 1 slot\./.test(f[1].summary), { r, f });
 
+// Failure isolation (TP-066): if an update can't be written, the change that caused it still
+// saves. A constraint that refuses every new row stands in for any future bug in the triggers.
+const D3 = "2099-03-20";
+await q(`insert into departures (trip_id, date, capacity) values ('a-trip','${D3}',10)`);
+r = await book(J, 1); const refF = r.rows?.[0]?.ref;
+r = await book(K, 1, D3); const refK3 = r.rows?.[0]?.ref;
+await plant("TP-EXP2", J, D, "hold_until=now() - interval '1 minute'");
+const rowsBefore = (await q(`select count(*)::int n from joiner_activity`))[0].n;
+await q(`alter table joiner_activity add constraint tp066_block check (false) not valid`);
+r = await as(A, `select id from public.record_dp_receipt('${uuid()}','${refF}',null,null,500,'GCash',now(),'Checked wallet')`);
+check("A failed update doesn't stop the organizer recording a DP", r.ok && r.rows.length === 1, r);
+r = await as(J, `select public.expire_holds()`);
+const exp2 = (await q(`select status from bookings where ref = 'TP-EXP2'`))[0].status;
+check("...or stop expire_holds() releasing an expired hold", r.ok && exp2 === "expired", { r, exp2 });
+r = await as(A, `update public.departures set status = 'cancelled' where trip_id = 'a-trip' and date = '${D3}'`);
+const d3 = (await q(`select status from departures where trip_id = 'a-trip' and date = '${D3}'`))[0].status;
+check("...or stop the organizer cancelling a date", r.ok && d3 === "cancelled", { r, d3 });
+check("...and nothing half-written is left behind", (await q(`select count(*)::int n from joiner_activity`))[0].n === rowsBefore);
+await q(`alter table joiner_activity drop constraint tp066_block`);
+void refK3;
+
 // Privacy and permissions.
 r = await as(K, `select booking_ref from public.joiner_activity`);
 check("Another joiner sees only their own updates", r.ok && r.rows.every(x => x.booking_ref === kRef) && r.rows.length === 1, r);

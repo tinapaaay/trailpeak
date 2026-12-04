@@ -2131,11 +2131,15 @@ grant select on public.joiner_activity to authenticated;
 -- Changes to a booking. Expiry and overdue details are written whoever's request ran the
 -- tidy-up (it can be the joiner's own page load), so they always notify. Cancel and date
 -- changes notify only when someone other than the joiner made them.
+-- Failure isolation (TP-066): each trigger below catches its own errors. An update that
+-- can't be written is logged as a warning and skipped; the booking change, DP record or
+-- date cancel that caused it still saves (and expire_holds() keeps running for everyone).
 create or replace function public.log_joiner_activity()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare title text; d text; by_other boolean := auth.uid() is distinct from new.user_id;
         k text; s text;
 begin
+  begin
   select coalesce(t.details ->> 'title', t.id) into title from public.trips t where t.id = new.trip_id;
   d := title || ', ' || to_char(new.date, 'Dy, Mon FMDD');
   if new.status = 'expired' and old.status <> 'expired' then
@@ -2169,6 +2173,9 @@ begin
     insert into public.joiner_activity (user_id, trip_id, date, booking_ref, kind, summary)
     values (new.user_id, new.trip_id, new.date, new.ref, k, s);
   end if;
+  exception when others then
+    raise warning 'Joiner update not written for booking %: %', new.ref, sqlerrm;
+  end;
   return new;
 end $$;
 drop trigger if exists log_joiner_activity on public.bookings;
@@ -2183,6 +2190,7 @@ returns trigger language plpgsql security definer set search_path = public as $$
 declare b public.bookings; d text;
 begin
   if new.booking_ref is null then return new; end if;
+  begin
   select * into b from public.bookings where ref = new.booking_ref;
   if not found then return new; end if;
   select coalesce(t.details ->> 'title', t.id) || ', ' || to_char(b.date, 'Dy, Mon FMDD') into d
@@ -2192,6 +2200,9 @@ begin
     case when new.amount = 0 then 'The organizer corrected your DP record for ' || d || ': no DP recorded now.'
          when new.amount >= b.dp then 'DP received: the organizer recorded your ₱' || to_char(new.amount, 'FM999,999') || ' DP for ' || d || '.'
          else 'The organizer recorded ₱' || to_char(new.amount, 'FM999,999') || ' of your ₱' || to_char(b.dp, 'FM999,999') || ' DP for ' || d || '.' end);
+  exception when others then
+    raise warning 'Joiner update not written for DP receipt on %: %', new.booking_ref, sqlerrm;
+  end;
   return new;
 end $$;
 drop trigger if exists log_joiner_dp on public.dp_receipts;
@@ -2203,6 +2214,7 @@ create trigger log_joiner_dp
 create or replace function public.log_joiner_date_cancelled()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  begin
   if new.status = 'cancelled' and old.status <> 'cancelled' then
     insert into public.joiner_activity (user_id, trip_id, date, booking_ref, kind, summary)
     select b.user_id, b.trip_id, b.date, b.ref, 'date_cancelled',
@@ -2211,6 +2223,9 @@ begin
       from public.bookings b join public.trips t on t.id = b.trip_id
      where b.trip_id = new.trip_id and b.date = new.date and b.status = 'confirmed';
   end if;
+  exception when others then
+    raise warning 'Joiner updates not written for cancelled date % %: %', new.trip_id, new.date, sqlerrm;
+  end;
   return new;
 end $$;
 drop trigger if exists log_joiner_date_cancelled on public.departures;
