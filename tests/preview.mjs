@@ -37,6 +37,13 @@ insert into trips(id,organizer_id,org_name,details) values ('old-test','${org}',
 update trips set status='archived' where id='old-test';
 insert into outside_bookings(request_id,trip_id,date,created_by,name,size,pickup,pickup_time,source)
 values (gen_random_uuid(),'receipt-test','2099-01-01','${org}','Tset Booker',2,'Cubao','2 AM','messenger');`);
+// Organizer activity (TP-072): 8 older items, so with the fixture's own the dashboard has more
+// than one page. Four are about the archived trip, whose date isn't on the dashboard (no
+// "View joiners", so they get "Mark as read").
+await db.query(`insert into organizer_activity(organizer_id,trip_id,date,kind,summary,created_at)
+  select $1,case when i<=4 then 'old-test' else 'receipt-test' end,case when i<=4 then date '2099-05-01' else date '2099-01-01' end,'booked',
+         'Older test activity '||i||': a joiner booked.',now()-make_interval(days=>i)
+    from generate_series(8,1,-1) i`,[org]);
 // Joiner updates (TP-067): 13 older ones, so with the "DP received" the dashboard test adds (and
 // the expired hold and overdue details the page's own tidy-up adds) there are more than one page. Three are about a booking that isn't in My trips
 // (no "View booking", so they get "Mark as read").

@@ -56,6 +56,25 @@ try {
   await openDashboard();
   check("It stays read after a reload", await unread() === before - 1, `${await unread()} after reload, expected ${before - 1}`);
 
+  // 1c. More than one page of activity (TP-072): every unread item can be reached and opened, and
+  // the count reaches 0 without "Mark all as read".
+  const actItems = () => page.locator("#activity-list li").count();
+  check("Activity shows 10 items, with 'Show older activity'", await actItems() === 10 && await page.locator("#activity-more").isVisible(), await actItems());
+  await page.locator("#activity-more").click();
+  await page.waitForFunction(() => document.querySelectorAll("#activity-list li").length > 10, null, { timeout: 10000 });
+  check("'Show older activity' loads the rest and then hides", !(await page.locator("#activity-more").isVisible()), await actItems());
+  check("...moving focus to the first older item", await page.evaluate(() => document.activeElement === document.querySelectorAll("#activity-list li")[10]));
+  check("Items about a date no longer on the dashboard get 'Mark as read'", await page.locator("#activity-list li.unread .link-btn[data-act]").count() > 0);
+  for (let left = await unread(); left > 0; left--) {
+    await page.locator("#activity-list li.unread [data-act]:not([data-act=''])").first().click();
+    await page.waitForFunction(n => !new RegExp(`\\b${n} new`).test(document.querySelector("#activity-h").innerText), left, { timeout: 10000 });
+  }
+  check("Opening each one brings the count to 0", await unread() === 0 && await page.locator("#activity-list li.unread").count() === 0, await page.locator("#activity-h").innerText());
+  check("...and clears the Dashboard button count and the tab title", !(await page.locator(".dash-link .count").count()) && (await page.title()).startsWith("Dashboard"), await page.title());
+  await page.waitForTimeout(500);
+  await openDashboard();
+  check("All still read after a reload", await unread() === 0 && !(await page.locator("#mark-read").isVisible()), await page.locator("#activity-h").innerText());
+
   // 2. Record a DP for the 3-joiner booking (Ben Cruz's group), then reload.
   const row = page.locator("tbody tr", { hasText: "Ben Cruz" });
   await row.locator("[data-receipt]").click();
