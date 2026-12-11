@@ -49,6 +49,8 @@ function tpCleanDetails(raw) {
   for (const k of TP_NUM_FIELDS) { const n = Number(d[k]); d[k] = Number.isFinite(n) ? n : 0; }
   if (!["easy", "moderate", "hard", "expert"].includes(d.level)) d.level = "moderate";
   if (!["day", "overnight", "major"].includes(d.kind)) d.kind = "day";
+  if (!["all", "women", "men"].includes(d.joinGender)) d.joinGender = "all";   // TP-071
+  d.ownMountain = d.ownMountain === true;
   if (!/^[\w-]{1,100}$/.test(d.photo || "")) d.photo = "";
   const list = v => Array.isArray(v) ? v : [];
   d.gallery = list(d.gallery).filter(g => Array.isArray(g) && /^https:\/\//.test(g[0] || ""));

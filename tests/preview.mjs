@@ -76,8 +76,11 @@ const server=http.createServer(async(req,res)=>{try{
     if(!['all_slots','all_reviews','organizer_bookings','record_dp_receipt','mark_activity_read','mark_joiner_activity_read','send_dp_reference','expire_holds','rebook_expired','edit_outside_booking','cancel_outside_booking','my_booking_contacts','organizer_overdue','release_overdue_booking','log_departure_check','log_event','add_outside_booking','cancel_booking','move_booking','update_booking_details','add_review','whos_going'].includes(q.name))throw Error('Unexpected fixture RPC '+q.name);
     const args=Object.entries(q.args||{});result=await db.query(`select * from ${q.name}(${args.map(([k],i)=>k+'=> $'+(i+1)).join(',')})`,args.map(([,v])=>v));
    }else if(q.insert){
-    if(q.table!=='departures')throw Error('Unexpected insert');
-    const r=q.insert;result=await db.query('insert into departures(trip_id,date,capacity) values ($1,$2,$3) returning *',[r.trip_id,r.date,r.capacity]);
+    // Publishing a trip (TP-071 test): the trip row, then its dates. Row-level security still applies.
+    const rows=Array.isArray(q.insert)?q.insert:[q.insert];
+    if(q.table==='trips'){const r=rows[0];if(rows.length!==1)throw Error('Unexpected insert');result=await db.query('insert into trips(id,organizer_id,org_name,details,status) values ($1,$2,$3,$4,$5) returning *',[r.id,r.organizer_id,r.org_name,r.details,r.status||'published']);}
+    else if(q.table==='departures'){result={rows:[]};for(const r of rows)result.rows.push(...(await db.query('insert into departures(trip_id,date,capacity) values ($1,$2,$3) returning *',[r.trip_id,r.date,r.capacity])).rows);}
+    else throw Error('Unexpected insert');
    }else if(q.update){
     // Status and slot changes only (TP-053 archive/publish, TP-012 close/reopen).
     const allowed={trips:['status'],departures:['status','capacity']}[q.table];
