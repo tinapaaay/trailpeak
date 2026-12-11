@@ -38,7 +38,16 @@
 .money span { position: absolute; left: var(--space-md); top: 50%; transform: translateY(-50%); font-family: var(--font-label); color: var(--color-secondary); }
 .money .input { padding-left: 32px; font-family: var(--font-label); font-feature-settings: "tnum" 1; }
 /* Field width hints at answer length: short answers get short boxes. */
-#f-mountain .grid2 { grid-template-columns: minmax(0, 1fr) 200px; }
+#f-mountain .grid2 { grid-template-columns: minmax(0, 1fr) 240px; align-items: start; }   /* the hint under hike time mustn't stretch the dropdown */
+/* Hike time: two short number boxes, "5 to 6 hrs" */
+.hours { display: flex; align-items: center; gap: var(--space-sm); }
+.hours .input { width: 80px; }
+.hours span { color: var(--color-secondary); }
+/* "Other mountain…": the organizer types the facts the list would have filled in */
+.other { display: grid; grid-template-columns: 160px 200px; justify-content: start; gap: var(--space-md); margin-top: var(--space-sm); }
+.other[hidden] { display: none; }
+.other .span2 { grid-column: 1 / -1; }
+.other .span2 .input { max-width: 420px; }
 #f-dates .grid2 { grid-template-columns: 160px 180px; justify-content: start; }
 #f-price .grid2 { grid-template-columns: 220px 220px; justify-content: start; }
 #f-dates .row-head, #dates .row { grid-template-columns: 200px 112px 44px; justify-content: start; }
@@ -127,7 +136,7 @@
 @media (max-width: 767px) {
   .page-head h1 { font-size: 32px; }
   .grid2, .grid3, .choices, .choices.two, #f-mountain .grid2, #f-price .grid2 { grid-template-columns: 1fr; }
-  #f-dates .grid2 { grid-template-columns: 1fr 1fr; }
+  #f-dates .grid2, .other { grid-template-columns: 1fr 1fr; }
   .row, .row-head { grid-template-columns: 1fr 136px 44px; }
   #f-dates .row-head, #dates .row { grid-template-columns: 1fr 96px 44px; }
 }
@@ -181,13 +190,33 @@
           <div class="field2">
             <label class="field-label" for="mountain">Mountain</label>
             <select class="input" id="mountain" aria-describedby="dup-note"></select>
+            <div class="other" id="other-fields" hidden>
+              <div class="field2 span2">
+                <label class="field-label" for="o-name">Mountain name</label>
+                <input class="input" id="o-name" maxlength="60" placeholder="e.g. Mt. Tarak" autocomplete="off">
+              </div>
+              <div class="field2 span2">
+                <label class="field-label" for="o-place">Town and province</label>
+                <input class="input" id="o-place" maxlength="60" placeholder="e.g. Mariveles, Bataan" autocomplete="off">
+              </div>
+              <div class="field2">
+                <label class="field-label" for="o-masl">Height (MASL)</label>
+                <input class="input data" type="number" id="o-masl" min="1" max="3000" step="1" inputmode="numeric">
+              </div>
+              <div class="field2">
+                <label class="field-label" for="o-score">Difficulty</label>
+                <select class="input" id="o-score"></select>
+              </div>
+              <p class="hint span2">Use the height and difficulty from a trail guide such as Pinoy Mountaineer. Joiners see that these came from you.</p>
+            </div>
           </div>
-          <div class="field2">
-            <label class="field-label" for="hours">Hike time</label>
-            <input class="input" id="hours" value="5–6 hrs" placeholder="e.g. 5–6 hrs">
+          <div class="field2" role="group" aria-labelledby="hours-l" aria-describedby="hours-hint">
+            <span class="field-label" id="hours-l">Hike time</span>
+            <div class="hours"><input class="input data" type="number" id="hours-from" min="0.5" max="72" step="0.5" inputmode="decimal" value="5" aria-label="Hike time from, in hours"><span aria-hidden="true">to</span><input class="input data" type="number" id="hours-to" min="0.5" max="72" step="0.5" inputmode="decimal" value="6" aria-label="Hike time to, in hours"><span aria-hidden="true">hrs</span></div>
+            <span class="hint" id="hours-hint">Shown as "5–6 hrs". Leave both empty if you don't know yet.</span>
           </div>
         </div>
-        <p class="error" id="f-mountain-e"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span>Choose the mountain for this trip.</span></p>
+        <p class="error" id="f-mountain-e"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span id="f-mountain-msg">Choose the mountain for this trip.</span></p>
         <div class="dup-note" id="dup-note" aria-live="polite"></div>
         <div class="facts-strip" id="facts" aria-live="polite"></div>
         <div class="field2">
@@ -271,6 +300,11 @@
 
       <section class="fs" role="group" id="f-who" aria-labelledby="f-who-h">
         <h2 class="legend" id="f-who-h"><span class="step">7</span>Who can join</h2>
+        <div class="choices" role="radiogroup" aria-label="Women, men or everyone">
+          <label class="choice"><input type="radio" name="join" value="all" checked><strong>Open to everyone</strong><span>Any joiner can book</span></label>
+          <label class="choice"><input type="radio" name="join" value="women"><strong>Women only</strong><span>For women joiners</span></label>
+          <label class="choice"><input type="radio" name="join" value="men"><strong>Men only</strong><span>For men joiners</span></label>
+        </div>
         <div class="chips" id="who" role="group" aria-labelledby="f-who-h"></div>
         <p class="error" id="f-who-e"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span>Pick at least one kind of joiner.</span></p>
       </section>
@@ -281,7 +315,7 @@
           <input type="file" id="photos" accept="image/*" multiple>
           <svg width="28" height="28" aria-hidden="true" style="color:var(--color-primary)"><use href="#i-mountain"/></svg>
           <strong>Add photos from your past trips</strong>
-          <span class="hint">No photos? We'll use TrailPeak's default photo of this mountain, with credit.</span>
+          <span class="hint" id="photo-hint">No photos? We'll use TrailPeak's default photo of this mountain, with credit.</span>
         </label>
         <div class="thumbs" id="thumbs"></div>
         <label class="check" id="rights-row" hidden><input type="checkbox" id="rights"><span>I took these photos or have permission to use them, and the people in them agreed to be shown.</span></label>
@@ -346,6 +380,10 @@ const mountains = [
   { name: "Mt. Halcon", place: "Baco, Oriental Mindoro", masl: 2582, score: 9, photo: "1661200797529-c25677f64a14" },
 ];
 const levelOf = score => score <= 3 ? "easy" : score <= 5 ? "moderate" : score <= 7 ? "hard" : "expert";
+// A mountain that isn't on the list (TP-071): the organizer types its facts, and the trip uses
+// TrailPeak's general trail photo, whose alt text says it isn't this mountain.
+const GENERAL_PHOTO = "1658296765530-41fbaea40024";
+const isOther = () => $("mountain").value === "other";
 const me = getUser();
 const isOrganizer = me && me.role === "organizer";
 const editId = new URLSearchParams(location.search).get("edit");
@@ -368,7 +406,31 @@ const xBtn = label => `<button type="button" class="remove" aria-label="Remove $
 
 // Mountain list
 // No default mountain (TP-054): every quick test used to create another Mt. Batulao.
-$("mountain").innerHTML = `<option value="">Choose a mountain</option>` + mountains.map((m, i) => `<option value="${i}">${m.name}</option>`).join("");
+$("mountain").innerHTML = `<option value="">Choose a mountain</option>` + mountains.map((m, i) => `<option value="${i}">${m.name}</option>`).join("")
+  + `<option value="other">Other mountain…</option>`;
+$("o-score").innerHTML = `<option value="">Choose 1–9</option>` + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<option value="${n}">${n}/9 · ${levels[levelOf(n)].label}</option>`).join("");
+function showOther() {
+  $("other-fields").hidden = !isOther();
+  // TrailPeak has no photo of a mountain that isn't on its list, so don't promise one.
+  $("photo-hint").textContent = isOther() ? "No photos? We'll use TrailPeak's general trail photo and say it isn't this mountain." : "No photos? We'll use TrailPeak's default photo of this mountain, with credit.";
+}
+$("mountain").addEventListener("change", () => { showOther(); if (isOther()) $("o-name").focus(); });
+
+// Hike time (TP-071): two numbers, written out the same way on every trip.
+const hrs = n => `${n} ${n === 1 ? "hr" : "hrs"}`;
+const readHours = () => { const v = id => { const n = Number($(id).value); return $(id).value !== "" && n > 0 ? n : null; }; return [v("hours-from"), v("hours-to")]; };
+function hoursText() {
+  const [a, b] = readHours();
+  if (a == null && b == null) return "";
+  if (a == null || b == null || a === b) return hrs(a ?? b);
+  return `${a}–${b} hrs`;
+}
+// Old trips typed their time ("5–6 hrs", "6 hours"): read it back into the two boxes if we can.
+function fillHours(text) {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(?:(?:[–—-]|to)\s*(\d+(?:\.\d+)?))?\s*(?:hrs?|hours?)\b/i.exec(text || "");
+  $("hours-from").value = m ? m[1] : ""; $("hours-to").value = m ? (m[2] || m[1]) : "";
+  if (!m && text && !/to be announced/i.test(text)) $("hours-hint").textContent = `Was "${text}". Enter it as hours, or leave both empty.`;
+}
 
 // Chips
 function drawChips(key) {
@@ -427,7 +489,21 @@ const to12 = t => { if (!t) return ""; let [h, m] = t.split(":").map(Number); co
 // Until a mountain is chosen the trip has no mountain facts; the preview shows a placeholder.
 const NO_MOUNTAIN = { name: "", place: "", masl: 0, score: 1, photo: null };
 // Editing a trip whose mountain isn't on the list: keep its own mountain rather than none.
-const chosenMountain = () => mountains[$("mountain").value] || (ownTrip ? { name: E.title, place: E.place, masl: E.masl, score: E.score, photo: E.photo } : NO_MOUNTAIN);
+const otherMountain = () => ({ name: $("o-name").value.trim(), place: $("o-place").value.trim(), masl: Math.round(Number($("o-masl").value)) || 0,
+  score: Number($("o-score").value) || 0, photo: ownTrip && E.title === $("o-name").value.trim() && E.photo ? E.photo : GENERAL_PHOTO, own: true });
+const chosenMountain = () => isOther() ? otherMountain() : mountains[$("mountain").value] || (ownTrip ? { name: E.title, place: E.place, masl: E.masl, score: E.score, photo: E.photo } : NO_MOUNTAIN);
+// What's still missing for the mountain section, in one plain sentence ("" when it's fine).
+function mountainProblem() {
+  if (ownTrip && !$("mountain").value) return "";
+  if (!$("mountain").value) return "Choose the mountain for this trip.";
+  if (isOther()) {
+    const o = otherMountain(), miss = [!o.name && "its name", !o.place && "town and province", !(o.masl >= 1 && o.masl <= 3000) && "its height (1 to 3,000 MASL)", !o.score && "its difficulty"].filter(Boolean);
+    if (miss.length) return `Add the mountain's ${miss.join(", ").replace(/, ([^,]*)$/, " and $1")}.`;
+  }
+  const [a, b] = readHours();
+  if (a != null && b != null && b < a) return `The hike time can't end before it starts: ${a} to ${b} hours.`;
+  return "";
+}
 function readTrip() {
   const m = chosenMountain();
   const type = document.querySelector('input[name="type"]:checked').value;
@@ -437,12 +513,13 @@ function readTrip() {
     : [...$("dates").children].map(r => { const [d, s] = r.querySelectorAll("input"); return [d.value, Number(s.value) || 0]; });
   const pickups = [...$("pickups").children].map(r => { const [p, t] = r.querySelectorAll("input"); return [p.value.trim(), t.value]; });
   return {
-    title: m.name, place: m.place, masl: m.masl, score: m.score, level: levelOf(m.score),
-    length: `${type} · ${$("hours").value.trim() || "time TBA"}`, rating: 0, reviews: 0,
+    title: m.name, place: m.place, masl: m.masl, score: m.score, level: levelOf(m.score || 1), ownMountain: !!m.own,
+    length: `${type} · ${hoursText() || "time TBA"}`, rating: 0, reviews: 0,
     group, fee: Number($("fee").value) || 0, dp: Number($("dp").value) || 0, meet: to12($("meet").value),
     pickups: pickups.filter(([p]) => p).map(([p]) => p), pickupTimes: pickups, isNew: true, org: ORG, verified: !!(isOrganizer && me.idVerified),
-    departures, photo: m.photo, photoUrl: photoUrls[0], alt: `${m.name} trail`, contact: phMobile($("contact").value),
+    departures, photo: m.photo, photoUrl: photoUrls[0], alt: m.photo === GENERAL_PHOTO ? `A mountain trail (TrailPeak's general photo, not ${m.name || "this mountain"})` : `${m.name} trail`, contact: phMobile($("contact").value),
     incl: lists.incl.on, excl: lists.excl.on, who: lists.who.on, type,
+    joinGender: document.querySelector('input[name="join"]:checked')?.value || "all",
   };
 }
 
@@ -456,15 +533,19 @@ function renderDuplicate(m) {
     <p class="hint">Posting a separate trip is fine if it's different on purpose, like another route or price.</p>` : "";
 }
 function update() {
-  const t = readTrip(), m = mountains[$("mountain").value] || (ownTrip ? chosenMountain() : null);
-  renderDuplicate(mountains[$("mountain").value]);
-  if (m && $("f-mountain").classList.contains("invalid")) { check("f-mountain", true); $("mountain").removeAttribute("aria-invalid"); }
+  const t = readTrip(), o = isOther() ? otherMountain() : null;
+  const m = o ? (o.name ? o : null) : mountains[$("mountain").value] || (ownTrip ? chosenMountain() : null);
+  renderDuplicate(o ? (o.name ? o : null) : mountains[$("mountain").value]);
+  if ($("f-mountain").classList.contains("invalid")) showMountainProblem();
   if (!m) {
     $("facts").innerHTML = `<span class="src">Choose a mountain to fill in its height and difficulty.</span>`;
     $("preview").innerHTML = `<div class="card preview-empty"><svg width="40" height="40" aria-hidden="true"><use href="#i-mountain"/></svg><p>Choose a mountain to see how your trip card will look.</p></div>`;
     return;
   }
-  $("facts").innerHTML = `<span class="data">${escapeHtml(m.masl.toLocaleString())} MASL</span><span class="data">${escapeHtml(m.score)}/9 · ${(levels[t.level] || levels.moderate).label}</span><span>${escapeHtml(m.place)}</span><span class="src">From TrailPeak's mountain list</span>`;
+  $("facts").innerHTML = (m.masl ? `<span class="data">${escapeHtml(m.masl.toLocaleString())} MASL</span>` : "")
+    + (m.score ? `<span class="data">${escapeHtml(m.score)}/9 · ${(levels[t.level] || levels.moderate).label}</span>` : "")
+    + (m.place ? `<span>${escapeHtml(m.place)}</span>` : "")
+    + `<span class="src">${m.own ? "From you: TrailPeak hasn't checked these" : "From TrailPeak's mountain list"}</span>`;
   const bal = t.fee - t.dp;
   $("money-summary").innerHTML = t.fee > 0 && t.dp > 0 && bal >= 0
     ? `Each joiner pays <strong class="data">${peso(t.dp)}</strong> now and <strong class="data">${peso(bal)}</strong> on meetup day.`
@@ -484,8 +565,13 @@ function fillEditForm() {
   document.title = `Edit ${E.title} · TrailPeak`;
   document.querySelector(".page-head h1").textContent = `Edit ${E.title}`;
   document.querySelector(".page-head p").innerHTML = 'Changes show on the trip page as soon as you save. Dates and slots change on the <a href="dashboard.html">dashboard</a>, one date at a time.';
-  const mi = mountains.findIndex(m => m.name === E.title); if (mi >= 0) $("mountain").value = mi;
-  $("hours").value = E.hours || "";
+  const mi = mountains.findIndex(m => m.name === E.title);
+  if (mi >= 0) $("mountain").value = mi;
+  else { // a mountain that isn't on the list: reopen "Other mountain…" with its facts
+    $("mountain").value = "other"; showOther();
+    $("o-name").value = E.title || ""; $("o-place").value = E.place || ""; $("o-masl").value = E.masl || ""; $("o-score").value = E.score || "";
+  }
+  fillHours(E.hours);
   const type = [...document.querySelectorAll('input[name="type"]')].find(r => r.value === E.typeLabel); if (type) type.checked = true;
   $("group").value = E.group; $("meet").value = to24(E.meet);
   ["dates", "add-date", "f-dates-e"].forEach(id => { $(id).hidden = true; });
@@ -493,6 +579,7 @@ function fillEditForm() {
   $("f-dates").insertAdjacentHTML("beforeend", `<p class="hint">${upcoming.length ? `Upcoming: ${upcoming.map(niceDate).join(" · ")}.` : "No upcoming dates."} Add, close or cancel dates on the <a href="dashboard.html">dashboard</a>. A new max per date applies to dates you add after this.</p>`);
   $("pickups").innerHTML = ""; (E.pickups || []).forEach(p => addPickup(p.place, to24(p.time)));
   $("fee").value = E.fee; $("dp").value = E.dp; $("contact").value = E.contact || me?.phone || "";
+  const join = document.querySelector(`input[name="join"][value="${E.joinGender || "all"}"]`); if (join) join.checked = true;
   ["incl", "excl", "who"].forEach(key => {
     const have = E[key] || [];
     have.forEach(it => { if (!lists[key].items.includes(it)) lists[key].items.push(it); });
@@ -507,6 +594,14 @@ if (ownTrip) { fillEditForm(); update(); }
 if (!ownTrip && me?.phone && !$("contact").value) $("contact").value = me.phone;
 
 // Validate and publish
+// The mountain section has several fields, so its error names what's missing and marks those fields.
+function showMountainProblem() {
+  const msg = mountainProblem(), o = isOther() ? otherMountain() : null, [a, b] = readHours();
+  $("f-mountain-msg").textContent = msg || "Choose the mountain for this trip.";
+  const bad = { mountain: !ownTrip && !$("mountain").value, "o-name": o && !o.name, "o-place": o && !o.place, "o-masl": o && !(o.masl >= 1 && o.masl <= 3000), "o-score": o && !o.score, "hours-to": a != null && b != null && b < a };
+  Object.entries(bad).forEach(([id, isBad]) => { if (isBad) $(id).setAttribute("aria-invalid", "true"); else $(id).removeAttribute("aria-invalid"); });
+  return check("f-mountain", !msg);
+}
 function check(id, ok) {
   $(id).classList.toggle("invalid", !ok);
   // Link the error text only while it shows, so screen readers read it with the section.
@@ -529,8 +624,7 @@ document.getElementById("form").addEventListener("submit", e => {
   }
   const t = readTrip();
   const results = [
-    check("f-mountain", ownTrip || !!mountains[$("mountain").value]),
-    void $("mountain").setAttribute("aria-invalid", !ownTrip && !mountains[$("mountain").value]) || true,
+    showMountainProblem(),
     void [...$("dates").querySelectorAll('input[type="number"]')].forEach(i => i.setAttribute("aria-invalid", Number(i.value) < 1 || Number(i.value) > t.group)) || true,
     check("f-dates", ownTrip || (t.departures.some(([d, s]) => d && s > 0) && t.departures.every(([d, s]) => !d || (s > 0 && s <= t.group && !isPastDate(d))))),
     check("f-pickups", t.pickupTimes.some(([p, tm]) => p && tm)),
@@ -580,7 +674,7 @@ function saveEdit(t) {
   const base = E.saved || {};
   // Keep each pick-up's area and drop-off note if the place name didn't change.
   const pickups = fresh.pickups.map(p => { const old = (base.pickups || []).find(o => o.place === p.place); return old ? { ...old, time: p.time } : p; });
-  const changed = ["title", "place", "province", "level", "score", "masl", "kind", "typeLabel", "hours", "hoursNote", "group", "fee", "dp", "meet", "org", "verified", "incl", "excl", "who", "contact"];
+  const changed = ["title", "place", "province", "level", "score", "masl", "ownMountain", "kind", "typeLabel", "hours", "hoursNote", "group", "fee", "dp", "meet", "org", "verified", "incl", "excl", "who", "joinGender", "contact"];
   const details = { ...base, ...Object.fromEntries(changed.map(k => [k, fresh[k]])), pickups,
     ...(mountainChanged ? { photo: fresh.photo, alt: fresh.alt, gallery: fresh.gallery, about: fresh.about } : {}) };
   const btn = document.querySelector('button[form="form"]');
@@ -601,14 +695,14 @@ function toPublishedTrip(t) {
   return {
     id, title: t.title, place: t.place, province: t.place.split(", ").pop(),
     level: t.level, score: t.score, masl: t.masl, trailClass: "", trailNote: "",
-    kind: t.type === "Major climb" ? "major" : "day", typeLabel: t.type, hours: $("hours").value.trim() || "Time to be announced", hoursNote: t.type,
+    kind: t.type === "Major climb" ? "major" : "day", typeLabel: t.type, hours: hoursText() || "Time to be announced", hoursNote: t.type,
     rating: 0, reviews: 0, isNew: true, group: t.group, groupNote: "Set by the organizer",
     fee: t.fee, dp: t.dp, meet: t.meet, org: t.org, verified: t.verified, orgTrips: 0, contact: t.contact,
     departures: Object.fromEntries(t.departures.filter(([d, s]) => d && s > 0)),
-    photo: m.photo, alt: `${m.name} trail`, gallery: [[img(m.photo), `${m.name}`]],
+    photo: m.photo, alt: t.alt, gallery: [[img(m.photo), m.photo === GENERAL_PHOTO ? t.alt : m.name]], ownMountain: t.ownMountain,
     about: [`${t.type} to ${t.title} in ${t.place}, run by ${t.org}.`, "Ask the organizer about anything this page doesn't cover."],
     pickups: t.pickupTimes.filter(([p, tm]) => p && tm).map(([p, tm]) => ({ place: p, area: p, time: to12(tm), drop: "Same place" })),
-    itinerary: [], incl: t.incl, excl: t.excl, bring: "", who: t.who,
+    itinerary: [], incl: t.incl, excl: t.excl, bring: "", who: t.who, joinGender: t.joinGender,
   };
 }
 

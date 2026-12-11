@@ -11,6 +11,8 @@ const img = id => `https://images.unsplash.com/photo-${encodeURIComponent(id)}?w
 const imgSrcset = id => [480, 800].map(w => `https://images.unsplash.com/photo-${encodeURIComponent(id)}?w=${w}&h=${Math.round(w * 2 / 3)}&fit=crop&q=70 ${w}w`).join(", ");
 const CARD_SIZES = "(max-width: 767px) calc(100vw - 32px), (max-width: 1024px) 50vw, 420px";
 
+// Women- or men-only trips (TP-071). "Open to everyone" isn't shown: it's what joiners expect.
+const JOIN_GENDER = { women: "Women only", men: "Men only" };
 const icon = (id, s = 18) => `<svg width="${s}" height="${s}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const peso = n => "₱" + n.toLocaleString();
 const initials = name => name.split(" ").filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join("");
@@ -46,6 +48,7 @@ function card(t, dep) {
       <dl class="facts">
         <div><dt>${icon("calendar", 16)}</dt><dd>Meetup <span class="data">${niceDate(date)} · ${h(t.meet)}</span></dd></div>
         <div><dt>${icon("van", 16)}</dt><dd>Pick-up ${h(t.pickups.join(" · "))}</dd></div>
+        ${JOIN_GENDER[t.joinGender] ? `<div><dt>${icon("user", 16)}</dt><dd>${JOIN_GENDER[t.joinGender]}</dd></div>` : ""}
       </dl>
       <p class="organizer"><span class="org-avatar label-caps" aria-hidden="true">${h(initials(t.org))}</span>by ${h(t.org)}</p>
       ${t.verified ? `<p class="org-claim">${claimBadge("ID verified")}</p>` : ""}

@@ -316,6 +316,11 @@
         </div>
       </section>
 
+      <section class="section" id="who-sec" hidden>
+        <h2>Who can join</h2>
+        <p id="who"></p>
+      </section>
+
       <section class="section">
         <h2>Pick-up points</h2>
         <table class="pickups">
@@ -464,8 +469,9 @@ function renderStatic() {
   $("gallery").classList.toggle("single", T.gallery.length === 1);
   $("gallery").innerHTML = T.gallery.map(([src, alt]) => `<figure><img src="${esc(src)}" alt="${esc(alt)}"></figure>`).join("");
   const stats = [
-    ["Peak", `${T.masl.toLocaleString()} MASL`, esc(T.place)],
-    ["Difficulty", `${T.score}/9`, labels[T.level]],
+    // A mountain that isn't on TrailPeak's list (TP-071): say whose numbers these are.
+    ["Peak", `${T.masl.toLocaleString()} MASL`, T.ownMountain ? "Height from the organizer" : esc(T.place)],
+    ["Difficulty", `${T.score}/9`, T.ownMountain ? `${labels[T.level]}, from the organizer` : labels[T.level]],
     ...(T.trailClass ? [["Trail class", esc(T.trailClass), esc(T.trailNote)]] : []),
     ["Hike time", esc(T.hours), esc(T.hoursNote)],
     ["Group", `${T.group} max`, esc(T.groupNote)],
@@ -480,6 +486,11 @@ function renderStatic() {
   const tick = '<svg width="18" height="18" aria-hidden="true"><use href="#i-tick"/></svg>', cross = '<svg width="18" height="18" aria-hidden="true"><use href="#i-x"/></svg>';
   $("incl").innerHTML = T.incl.map(i => `<li>${tick}${esc(i)}</li>`).join("");
   $("excl").innerHTML = T.excl.map(i => `<li>${cross}${esc(i)}</li>`).join("");
+  // Who can join (TP-071): women or men only first, then the kinds of joiners the organizer picked.
+  const joinOnly = { women: "Women only", men: "Men only" }[T.joinGender];
+  const whoList = (Array.isArray(T.who) ? T.who : []).filter(w => typeof w === "string");
+  $("who-sec").hidden = !joinOnly && !whoList.length;
+  $("who").innerHTML = [joinOnly && `<strong>${joinOnly}.</strong>`, whoList.length && esc(whoList.join(" · "))].filter(Boolean).join(" ");
   $("pickup-rows").innerHTML = T.pickups.map(p => `<tr><td>${esc(p.area)}</td><td class="data">${esc(p.time)}</td><td class="data">${esc(p.drop)}</td></tr>`).join("");
   $("pickup").innerHTML = T.pickups.map(p => `<option>${esc(p.place)} · ${esc(p.time)}</option>`).join("");
   if (T.notice) { $("notice").hidden = false; $("notice").innerHTML = `<svg width="20" height="20" aria-hidden="true"><use href="#i-${T.notice[0]}"/></svg><span>${esc(T.notice[1])}</span>`; }

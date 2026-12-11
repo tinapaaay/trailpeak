@@ -116,6 +116,32 @@ try {
     await see(joiner, /Booking cancelled/);
   });
 
+  await step("Organizer posts a trip on a mountain not on the list, women only, 5 to 6 hours", async () => {
+    await org.goto(`${base}/organize.html`);
+    await org.locator("#mountain").selectOption("other");
+    await org.locator("#o-name").fill("Mt. Testarak");
+    await org.locator("#o-place").fill("Mariveles, Bataan");
+    await org.locator("#o-masl").fill("1130");
+    await org.locator("#o-score").selectOption("5");
+    await org.locator("#hours-from").fill("6"); await org.locator("#hours-to").fill("5");
+    await org.locator('input[name="join"][value="women"]').check();
+    await org.locator('button[form="form"]').click();
+    await see(org, /can't end before it starts: 6 to 5 hours/);
+    await org.locator("#hours-from").fill("5"); await org.locator("#hours-to").fill("6");
+    const facts = await org.locator("#facts").innerText();
+    if (!/1,130 MASL/.test(facts) || !/From you: TrailPeak hasn't checked these/.test(facts)) throw new Error("facts strip: " + facts);
+    await org.locator('button[form="form"]').click();
+    await see(org, /Your trip is live/);
+    await joiner.goto(`${base}/index.html?testRole=joiner`);
+    const card = joiner.locator(".card", { hasText: "Mt. Testarak" }).first();
+    await card.waitFor({ timeout: 30000 });
+    const text = await card.innerText();
+    if (!/5–6 hrs/.test(text) || !/Women only/.test(text)) throw new Error("card: " + text.replace(/\s+/g, " ").slice(0, 200));
+    await card.locator("a").first().click();
+    await see(joiner, /Height from the organizer/);
+    const who = await joiner.locator("#who-sec").innerText();
+    if (!/Women only\./.test(who) || !/Solo joiners/.test(who)) throw new Error("who can join: " + who);
+  });
   await dash();
   await step("Organizer adds an outside booking", async () => {
     await org.locator("#add-out").click();
