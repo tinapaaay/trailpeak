@@ -152,8 +152,7 @@ TP.sync = async function ({ reload = true } = {}) {
     // for the count on the header's Dashboard button.
     let unread = 0;
     if (profile?.role === "organizer") {
-      const { count } = await TP.db.from("organizer_activity").select("id", { count: "exact", head: true }).is("read_at", null);
-      unread = count || 0;
+      unread = await TP.activityUnreadCount().catch(() => 0);
     }
     // Everyone: how many of their own booking updates (TP-065) are unread, for the count on
     // their avatar and on My trips. An older database without the table just shows none.
@@ -396,11 +395,21 @@ TP.receiptHistory = async () => {
   if (error) throw new Error("Receipt history is unavailable. Apply the latest database schema, then refresh.");
   return data || [];
 };
-// Organizer activity feed: newest first, and "mark as read" (all, or the ids given).
-TP.activity = async () => {
-  const { data, error } = await TP.db.from("organizer_activity").select("*").order("created_at", { ascending: false }).limit(30);
+// Organizer activity feed: newest first, one page at a time (TP-072), and "mark as read" (all, or
+// the ids given). Like the joiner updates: one extra row says whether older items exist, and the
+// id breaks ties so pages never overlap.
+TP.activity = async (from = 0, size = 10) => {
+  const { data, error } = await TP.db.from("organizer_activity").select("*")
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + size);
   if (error) throw tpErr(error);
-  return data || [];
+  const rows = data || [];
+  return { items: rows.slice(0, size), more: rows.length > size };
+};
+// How many activity items are unread in total, not just on the loaded pages.
+TP.activityUnreadCount = async () => {
+  const { count, error } = await TP.db.from("organizer_activity").select("id", { count: "exact", head: true }).is("read_at", null);
+  if (error) throw tpErr(error);
+  return count || 0;
 };
 TP.markActivityRead = async (ids = null) => {
   const { error } = await TP.db.rpc("mark_activity_read", { p_ids: ids });
