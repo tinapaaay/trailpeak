@@ -191,6 +191,39 @@ try {
     if (!t.includes("Test Booker") || t.includes("Tset Booker")) throw new Error(`outside booking edit was not saved (new name ${t.includes("Test Booker") ? "shown" : "missing"}, old name ${t.includes("Tset Booker") ? "still shown" : "gone"}; ${org.url()}; on screen: ${JSON.stringify(t.replace(/\s+/g, " ").slice(0, 300))})`);
     if (!/Cancelled outside bookings[\s\S]*Maria Santos/.test(t)) throw new Error("cancelled outside booking is not listed");
   });
+  // Cancelling a date (TP-068): its bookings are cancelled, the recorded DP is marked for refund,
+  // the joiner sees it on their card and in Updates, the organizer gets one Activity line.
+  await step("Organizer cancels a date: the confirm says what happens to its bookings", async () => {
+    await dash();
+    await org.locator('[data-cancel="receipt-test|2099-04-04"]').click();
+    const text = await org.locator(".confirm").innerText();
+    if (!/2 bookings will be cancelled and 1 DP marked for you to refund/.test(text)) throw new Error(`confirm says: ${text}`);
+    if (/will get a text/.test(text)) throw new Error("still promises a text message");
+    await org.locator('[data-confirm="receipt-test|2099-04-04"]').click();
+    await see(org, /Date cancelled: 2 bookings cancelled and 1 DP to refund/);
+  });
+  await step("The joiner's booking shows cancelled, with the refund and Find another date", async () => {
+    await joiner.goto(`${base}/mytrips.html?testRole=joiner`);
+    const card = joiner.locator("article.booking", { hasText: "TP-CXD" });
+    await card.waitFor({ timeout: 30000 });
+    await joiner.waitForFunction(() => /DP refund\s*Pending: the organizer sends it back/i.test([...document.querySelectorAll("article.booking")].find(a => a.innerText.includes("TP-CXD"))?.innerText || ""), null, { timeout: 15000 }).catch(() => {});
+    const t = await card.innerText();
+    if (!/^cancelled/i.test(t.trim()) || !/The organizer cancelled this date/.test(t)) throw new Error(`card says: ${JSON.stringify(t.slice(0, 400))}`);
+    if (!/DP refund\s*Pending: the organizer sends it back/i.test(t)) throw new Error("no refund row");
+    if (!(await card.locator('a[href="trip.html#receipt-test"]', { hasText: "Find another date" }).count())) throw new Error("no Find another date link");
+    if (await card.locator("[data-ref], [data-ref-form]").count()) throw new Error("cancelled card still offers the DP reference step");
+  });
+  await step("...and one update in Updates, not two", async () => {
+    const items = await joiner.locator("#upd-list li", { hasText: "Apr 4" }).allInnerTexts();
+    const cx = items.filter(x => /cancelled/i.test(x));
+    if (cx.length !== 1 || !/₱500 DP will be refunded/.test(cx[0])) throw new Error(JSON.stringify(cx));
+  });
+  await step("The organizer's Activity has one line for the date", async () => {
+    await dash();
+    const lines = await org.locator("#activity-list li", { hasText: "Apr 4" }).allInnerTexts();
+    const cx = lines.filter(x => /^You cancelled/.test(x));
+    if (cx.length !== 1 || !/You cancelled .*2 bookings cancelled\. Refund 1 recorded DP\./.test(cx[0])) throw new Error(JSON.stringify(cx));
+  });
   check("No script errors on either side", errors.length === 0, errors.slice(0, 3));
 } finally { await browser?.close(); server.kill(); }
 console.log(`\n${pass} passed, ${fail} failed`);

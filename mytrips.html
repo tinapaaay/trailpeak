@@ -256,6 +256,12 @@ function render() {
   $("cancelled").innerHTML = cancelled.map(card).join("");
 }
 
+// Refund of a cancelled booking's DP (TP-068). The organizer sends it; support follows it up.
+// (Function declarations, not consts: card() first runs before this line is reached.)
+function refundText(status) { return { pending: "Pending: the organizer sends it back", completed: "Refunded", declined: "Not refunded: contact the organizer" }[status]; }
+// After a cancel: is there still a date on this trip with room for the same group?
+function hasOpenDate(T, size) { return Object.keys(T.departures || {}).some(x => daysUntil(x) >= 0 && slotsLeft(T, x) >= size); }
+
 function card(b) {
   const T = tripById(b.tripId); if (!T) return "";
   const pay = dpState(b);
@@ -263,7 +269,8 @@ function card(b) {
   const status = pay === "expired" ? ["cancelled", "Expired"] : cancelled ? ["cancelled", "Cancelled"] : isPast ? ["past", "Done"] : ["confirmed", "Confirmed"];
   // DP step (TP-011): send the DP, then enter the reference; the slots stay held while the organizer checks.
   const refOpen = open[b.ref] === "ref" || (pay === "held" && open[b.ref] === undefined);
-  const dpStep = !pay || isPast ? "" : pay === "expired"
+  // A cancelled booking has no DP step left: what happens to the DP is in its note and refund row.
+  const dpStep = !pay || isPast || b.status === "cancelled" ? "" : pay === "expired"
     ? `<p class="due"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span><strong>Expired: DP not sent.</strong> No reference by ${b.holdUntil ? holdTime(b.holdUntil) : "the deadline"}, so your ${b.size === 1 ? "slot was" : "slots were"} released. If you already paid, contact ${esc(T.org)}: they can rebook you if slots remain, or refund the DP.</span></p>`
     : pay === "held" || pay === "sent" ? `${pay === "held" ? `<p class="due"><svg width="18" height="18" aria-hidden="true"><use href="#i-clock"/></svg><span><strong>Send the ${peso(b.expectedDp)} DP to ${esc(T.org)} by ${holdTime(b.holdUntil)}</strong>, then enter the reference here. With no reference by then, your slots are released.</span></p>` : `<p class="note">DP sent ${b.dpSentAt ? holdTime(b.dpSentAt) : ""} · ref <span class="data">${esc(b.dpReference || "")}</span>. Your slots stay held while ${esc(T.org)} checks it.</p>`}
       ${refOpen ? `<form class="inline" data-ref-form="${b.ref}" novalidate>
@@ -339,6 +346,7 @@ function card(b) {
         ${!cancelled && !isPast && (T.contact || contacts[b.tripId]) ? `<div><dt>Organizer</dt><dd><a class="data" href="tel:${esc((T.contact || contacts[b.tripId]).replace(/\s/g, ""))}">${esc(T.contact || contacts[b.tripId])}</a></dd></div>` : ""}
         <div><dt>Joiners</dt><dd>${b.size}${b.size > 1 && !cancelled ? `<span class="group"> · ${esc(group)}</span>` : ""}</dd></div>
         <div><dt>DP record</dt><dd>${b.paymentsReady ? `${peso(b.receivedDp)} / ${peso(b.expectedDp)} · ${DP_STATES[pay]}` : "Unavailable: refresh after the database update"}</dd></div>
+        ${b.status === "cancelled" && refundText(b.refundStatus) ? `<div><dt>DP refund</dt><dd>${refundText(b.refundStatus)}</dd></div>` : ""}
         ${cancelled || isPast ? "" : `<div><dt>Bring for balance</dt><dd>${b.balance === null ? "Unavailable" : peso(b.balance)}</dd></div>`}
       </dl>
       ${b.paymentsReady && (b.receipt?.amount || pay === "pending") ? `<p class="note">${b.receipt?.amount ? `Recorded by the organizer · ${esc(b.receipt.method)}${b.receipt.reference ? ` · ref ${esc(b.receipt.reference)}` : ""} · received ${new Date(b.receipt.received_at).toLocaleString("en-PH", {timeZone:"Asia/Manila"})} PHT.` : `Pay the ${peso(b.expectedDp)} DP directly to ${esc(T.org)} and ask them to record receipt.`} TrailPeak does not verify wallet transfers or send payouts.</p>` : ""}
@@ -352,6 +360,7 @@ function card(b) {
         <button type="button" class="link-btn danger" data-cancel="${b.ref}">Cancel<span class="sr"> ${esc(T.title)} booking</span></button>
       </div>` : ""}
       ${isPast && !reviewed && open[b.ref] !== "review" ? `<div class="actions"><button type="button" class="btn btn-secondary label-caps" data-review="${b.ref}">Write a review<span class="sr"> of ${esc(T.title)}</span></button><a class="link-btn" href="trip.html#${T.id}">Trip page</a></div>` : ""}
+      ${cancelled && hasOpenDate(T, b.size) ? `<div class="actions"><a class="btn btn-secondary label-caps" href="trip.html#${T.id}">Find another date<span class="sr"> for ${esc(T.title)}</span></a></div>` : ""}
       ${review}
       ${panel}
     </div>
