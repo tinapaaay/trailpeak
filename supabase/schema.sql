@@ -1069,7 +1069,8 @@ begin
     values (org, new.trip_id, new.date, new.ref, 'reminder',
       'Reminder: ' || who || ' sent the DP for ' || title || ', ' || to_char(new.date, 'Dy, Mon FMDD')
       || ' over a day ago (ref ' || coalesce(new.dp_reference, '-') || '). Record it or contact them.');
-  elsif new.status = 'cancelled' and old.status <> 'cancelled' then
+  elsif new.status = 'cancelled' and old.status <> 'cancelled' and coalesce(current_setting('trailpeak.date_cancel', true), '') <> 'on' then
+    -- (A whole date cancelled gets one line for the date instead: cancel_bookings_on_date.)
     insert into public.organizer_activity (organizer_id, trip_id, date, booking_ref, kind, summary)
     values (org, new.trip_id, new.date, new.ref, 'cancelled',
       who || ' cancelled ' || n || ' on ' || title || ', ' || to_char(new.date, 'Dy, Mon FMDD') || '. Their slots are open again.');
@@ -2161,7 +2162,8 @@ begin
     s := 'Joiner details for ' || d || ' are overdue: add '
       || public.missing_details_text(public.booking_details_missing(new.companions, new.size, new.emergency, new.booker))
       || ' in My trips, or the organizer may release the slots.';
-  elsif by_other and new.status = 'cancelled' and old.status <> 'cancelled' then
+  elsif by_other and new.status = 'cancelled' and old.status <> 'cancelled'
+        and coalesce(current_setting('trailpeak.date_cancel', true), '') <> 'on' then   -- date cancels send their own, one per booking
     k := 'cancelled';
     s := 'Your booking on ' || d || ' was cancelled. Contact the organizer if you didn''t expect this.';
   elsif by_other and new.date <> old.date then
@@ -2210,29 +2212,6 @@ create trigger log_joiner_dp
   after insert on public.dp_receipts
   for each row execute function public.log_joiner_dp();
 
--- The organizer cancelled a date: every joiner still booked on it hears about it.
-create or replace function public.log_joiner_date_cancelled()
-returns trigger language plpgsql security definer set search_path = public as $$
-begin
-  begin
-  if new.status = 'cancelled' and old.status <> 'cancelled' then
-    insert into public.joiner_activity (user_id, trip_id, date, booking_ref, kind, summary)
-    select b.user_id, b.trip_id, b.date, b.ref, 'date_cancelled',
-           'The organizer cancelled ' || coalesce(t.details ->> 'title', t.id) || ', ' || to_char(b.date, 'Dy, Mon FMDD')
-           || '. Contact them about another date or a refund of your DP.'
-      from public.bookings b join public.trips t on t.id = b.trip_id
-     where b.trip_id = new.trip_id and b.date = new.date and b.status = 'confirmed';
-  end if;
-  exception when others then
-    raise warning 'Joiner updates not written for cancelled date % %: %', new.trip_id, new.date, sqlerrm;
-  end;
-  return new;
-end $$;
-drop trigger if exists log_joiner_date_cancelled on public.departures;
-create trigger log_joiner_date_cancelled
-  after update on public.departures
-  for each row execute function public.log_joiner_date_cancelled();
-
 -- Mark the signed-in joiner's updates as read: all of them, or only the ids given.
 create or replace function public.mark_joiner_activity_read(p_ids bigint[] default null)
 returns int language sql security definer set search_path = public as $$
@@ -2242,6 +2221,118 @@ returns int language sql security definer set search_path = public as $$
     returning 1)
   select count(*)::int from done;
 $$;
-revoke all on function public.log_joiner_activity, public.log_joiner_dp, public.log_joiner_date_cancelled,
+revoke all on function public.log_joiner_activity, public.log_joiner_dp,
   public.mark_joiner_activity_read from public, anon, authenticated;
 grant execute on function public.mark_joiner_activity_read to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Cancelling a date cancels its bookings (TP-068, Dec 2026; ADR-017). Before this, a cancelled
+-- date's bookings stayed confirmed: they still counted as active and no refund was tracked.
+-- Now, in the same transaction as the date's status change:
+--   * every still-confirmed TrailPeak booking on it is cancelled, with the reason in its
+--     history; refund_status is 'pending' when a DP was recorded or a DP reference was sent
+--     (the organizer checks what arrived), otherwise 'none';
+--   * the organizer's outside bookings on it are cancelled too, with a change record;
+--   * each joiner gets ONE update that says what happens to their DP, and the organizer gets
+--     ONE Activity line for the date (not one per booking).
+-- Already-cancelled and expired bookings are left as they are. The updates are isolated like
+-- the other feeds (TP-066): if writing one fails, the cancel still goes through.
+-- The trailpeak.date_cancel setting tells the per-booking feed triggers to stay quiet; it's
+-- local to the transaction and cleared again at the end.
+-- ---------------------------------------------------------------------------
+drop trigger if exists log_joiner_date_cancelled on public.departures;
+drop function if exists public.log_joiner_date_cancelled();
+
+create or replace function public.cancel_bookings_on_date(p_trip text, p_date date, p_notify boolean default true)
+returns void language plpgsql security definer set search_path = public as $$
+declare title text; d text; org uuid; why constant text := 'The organizer cancelled this date';
+        b public.bookings; o public.outside_bookings; before jsonb;
+        n_book int := 0; n_out int := 0; n_refund int := 0; n_check int := 0; total int; msg text;
+begin
+  select coalesce(t.details ->> 'title', t.id), t.organizer_id into title, org from public.trips t where t.id = p_trip;
+  d := title || ', ' || to_char(p_date, 'Dy, Mon FMDD');
+  perform set_config('trailpeak.reason', why, true), set_config('trailpeak.date_cancel', 'on', true);
+
+  for b in
+    update public.bookings
+       set status = 'cancelled',
+           refund_status = case when payment_status in ('pending', 'confirmed') or dp_sent_at is not null then 'pending' else refund_status end,
+           note = why || '. ' || case
+             when payment_status = 'confirmed' then 'Your ₱' || to_char(dp, 'FM999,999') || ' DP will be refunded: the organizer sends it back.'
+             when payment_status = 'pending' or dp_sent_at is not null then 'The organizer will check the DP you sent and refund it.'
+             else 'You hadn''t paid a DP, so nothing is owed.' end
+     where trip_id = p_trip and date = p_date and status = 'confirmed'
+    returning *
+  loop
+    n_book := n_book + 1;
+    if b.payment_status = 'confirmed' then n_refund := n_refund + 1;
+    elsif b.refund_status = 'pending' then n_check := n_check + 1; end if;
+    if p_notify then
+      begin
+        insert into public.joiner_activity (user_id, trip_id, date, booking_ref, kind, summary)
+        values (b.user_id, b.trip_id, b.date, b.ref, 'date_cancelled',
+          'The organizer cancelled ' || d || '. Your booking is cancelled' || case
+            when b.payment_status = 'confirmed' then ' and your ₱' || to_char(b.dp, 'FM999,999') || ' DP will be refunded: the organizer sends it back.'
+            when b.refund_status = 'pending' then '. The organizer will check the DP you sent and refund it.'
+            else '. You hadn''t paid a DP, so nothing is owed.' end
+          || ' Book another date anytime.');
+      exception when others then
+        raise warning 'Joiner update not written for booking % on cancelled date: %', b.ref, sqlerrm;
+      end;
+    end if;
+  end loop;
+
+  for o in select * from public.outside_bookings where trip_id = p_trip and date = p_date and status = 'confirmed' order by created_at for update
+  loop
+    before := public.outside_snapshot(o);
+    update public.outside_bookings
+       set status = 'cancelled', cancelled_at = now(), cancel_reason = why, revision = revision + 1, updated_at = now()
+     where id = o.id returning * into o;
+    insert into public.outside_booking_changes (outside_id, action, reason, before, after, changed_by)
+    values (o.id, 'cancel', why, before, public.outside_snapshot(o), coalesce(auth.uid(), org));
+    n_out := n_out + 1;
+    -- A recorded DP (latest receipt above zero) is owed back like a TrailPeak booking's.
+    if coalesce((select r.amount from public.dp_receipts r where r.outside_id = o.id order by r.revision desc limit 1), 0) > 0 then
+      n_refund := n_refund + 1;
+    end if;
+  end loop;
+
+  total := n_book + n_out;
+  if p_notify and total > 0 then
+    begin
+      msg := 'You cancelled ' || d || ': ' || total || case when total = 1 then ' booking' else ' bookings' end || ' cancelled.'
+        || case when n_refund > 0 then ' Refund ' || n_refund || case when n_refund = 1 then ' recorded DP.' else ' recorded DPs.' end else '' end
+        || case when n_check > 0 then ' Check ' || n_check || case when n_check = 1 then ' DP reference' else ' DP references' end
+             || ' sent but not recorded, and refund what arrived.' else '' end
+        || case when n_refund = 0 and n_check = 0 then ' No DPs to refund.' else '' end;
+      insert into public.organizer_activity (organizer_id, trip_id, date, booking_ref, kind, summary)
+      values (org, p_trip, p_date, null, 'cancelled', msg);
+    exception when others then
+      raise warning 'Organizer activity not written for cancelled date % %: %', p_trip, p_date, sqlerrm;
+    end;
+  end if;
+
+  perform set_config('trailpeak.reason', '', true), set_config('trailpeak.date_cancel', '', true);
+end $$;
+
+create or replace function public.cancel_date_bookings()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'cancelled' and old.status <> 'cancelled' then
+    perform public.cancel_bookings_on_date(new.trip_id, new.date, true);
+  end if;
+  return new;
+end $$;
+drop trigger if exists cancel_date_bookings on public.departures;
+create trigger cancel_date_bookings
+  after update of status on public.departures
+  for each row execute function public.cancel_date_bookings();
+revoke all on function public.cancel_bookings_on_date, public.cancel_date_bookings from public, anon, authenticated;
+
+-- One-time cleanup, safe to run again: dates cancelled before this change still have confirmed
+-- bookings. Cancel them the same way, without new updates (joiners were already told).
+select public.cancel_bookings_on_date(d.trip_id, d.date, false)
+  from public.departures d
+ where d.status = 'cancelled'
+   and (exists (select 1 from public.bookings b where b.trip_id = d.trip_id and b.date = d.date and b.status = 'confirmed')
+     or exists (select 1 from public.outside_bookings o where o.trip_id = d.trip_id and o.date = d.date and o.status = 'confirmed'));

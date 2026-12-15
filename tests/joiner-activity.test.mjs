@@ -82,11 +82,12 @@ r = await as(A, `select (public.rebook_expired('TP-EXP1')).status`);
 f = await feed(J, "TP-EXP1");
 check("Organizer rebooks it: 'rebooked'", r.ok && f.length === 2 && f[1].kind === "rebooked", { r, f });
 
-// Organizer cancels a whole date: everyone still booked on it hears, cancelled bookings don't.
+// Organizer cancels a whole date: everyone still booked on it hears once, cancelled bookings don't.
+// (The full date-cancel rules are in date-cancel.test.mjs.)
 r = await book(K, 1, D2); const kRef = r.rows?.[0]?.ref;
 r = await as(A, `update public.departures set status = 'cancelled' where trip_id = 'a-trip' and date = '${D2}'`);
 f = await feed(K, kRef);
-check("Date cancelled by the organizer: the booked joiner is told", r.ok && f.length === 1 && f[0].kind === "date_cancelled" && /Contact them about another date or a refund/.test(f[0].summary), { r, f });
+check("Date cancelled by the organizer: the booked joiner is told", r.ok && f.length === 1 && f[0].kind === "date_cancelled" && /Your booking is cancelled/.test(f[0].summary), { r, f });
 check("...and the booking the joiner had already cancelled on that date gets nothing", (await feed(J, ref2)).length === 0, await feed(J, ref2));
 
 // Overdue details, then the organizer releases the unnamed slot.

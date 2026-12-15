@@ -37,6 +37,14 @@ insert into trips(id,organizer_id,org_name,details) values ('old-test','${org}',
 update trips set status='archived' where id='old-test';
 insert into outside_bookings(request_id,trip_id,date,created_by,name,size,pickup,pickup_time,source)
 values (gen_random_uuid(),'receipt-test','2099-01-01','${org}','Tset Booker',2,'Cubao','2 AM','messenger');`);
+// A date to cancel (TP-068): the joiner's booking has its DP recorded; there's an outside booking too.
+await db.exec(`insert into departures(trip_id,date,capacity) values ('receipt-test','2099-04-04',10);
+insert into bookings(ref,trip_id,date,user_id,size,pickup,pickup_time,dp,balance,wallet,wallet_number,dp_sent_at,dp_reference,emergency)
+values ('TP-CXD','receipt-test','2099-04-04','${joiner}',1,'Cubao','2 AM',500,999,'GCash','synthetic',now(),'1012345678','{"name":"Mom","phone":"+63 917 000 0000"}');
+insert into dp_receipts(request_id,booking_ref,trip_id,amount,method,received_at,recorded_by,reason)
+values (gen_random_uuid(),'TP-CXD','receipt-test',500,'GCash',now(),'${org}','Checked wallet');
+insert into outside_bookings(request_id,trip_id,date,created_by,name,size,pickup,pickup_time,source)
+values (gen_random_uuid(),'receipt-test','2099-04-04','${org}','Rain Check',1,'Cubao','2 AM','messenger');`);
 // Organizer activity (TP-072): 8 older items, so with the fixture's own the dashboard has more
 // than one page. Four are about the archived trip, whose date isn't on the dashboard (no
 // "View joiners", so they get "Mark as read").
