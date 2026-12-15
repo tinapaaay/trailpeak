@@ -143,6 +143,12 @@ function dateRange() {
 }
 labelWeekends();
 
+// True when at least one listed trip has a date from today on. When none do, the empty grid
+// says so plainly instead of asking people to change a search that can't match anything.
+function hasUpcoming(list, todayIso) {
+  return list.some(t => t.departures.some(([d]) => d >= todayIso));
+}
+
 // Search: a trip shows if it has a departure that matches the date, group size and pick-up.
 const grid = document.getElementById("grid");
 const count = document.getElementById("count");
@@ -173,10 +179,15 @@ function render() {
   document.getElementById("results-title").textContent = kind ? kinds[kind] : "Upcoming trips";
   document.getElementById("show-all").hidden = !kind;
   document.querySelectorAll(".nav a[data-kind]").forEach(a => a.toggleAttribute("aria-current", a.dataset.kind === kind));
-  count.textContent = `${matches.length} ${matches.length === 1 ? "trip" : "trips"} · sorted by next meetup`;
+  const upcoming = hasUpcoming(tours, iso(today));
+  count.textContent = upcoming
+    ? `${matches.length} ${matches.length === 1 ? "trip" : "trips"} · sorted by next meetup`
+    : "No dates posted yet";
   grid.innerHTML = matches.length
     ? matches.map(([t, dep]) => card(t, dep)).join("")
-    : `<div class="empty"><p class="empty-title">No trips match yet</p><p>Try another date, a different pick-up point, or fewer joiners.</p><button class="btn btn-secondary label-caps" type="button" id="reset">Clear search</button></div>`;
+    : upcoming
+      ? `<div class="empty"><p class="empty-title">No trips match yet</p><p>Try another date, a different pick-up point, or fewer joiners.</p><button class="btn btn-secondary label-caps" type="button" id="reset">Clear search</button></div>`
+      : `<div class="empty"><p class="empty-title">New trip dates are on the way</p><p>No organizer has an upcoming date open right now. New dates show up here as soon as they're posted.</p><a class="btn btn-secondary label-caps" href="organize.html">Post a trip</a></div>`;
   const reset = document.getElementById("reset");
   if (reset) reset.addEventListener("click", () => { document.getElementById("search").reset(); setLevel("all"); });
 }
