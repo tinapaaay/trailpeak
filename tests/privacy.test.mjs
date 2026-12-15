@@ -6,9 +6,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "7f7abc4:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const U = { A: "a0000000-0000-0000-0000-00000000000a", B: "b0000000-0000-0000-0000-00000000000b", C: "c0000000-0000-0000-0000-00000000000c",
             D: "d0000000-0000-0000-0000-00000000000d", E: "e0000000-0000-0000-0000-00000000000e", F: "f0000000-0000-0000-0000-00000000000f" };
@@ -36,7 +36,7 @@ for (const k of Object.keys(U)) await owner(`update profiles set name='Person ${
 await as("D", `insert into public.trips (id, organizer_id, org_name, details) values ('d-trip','${U.D}','Org D','{"title":"D Trip","fee":1500,"dp":500}')`);
 await as("E", `insert into public.trips (id, organizer_id, org_name, details) values ('e-trip','${U.E}','Org E','{"title":"E Trip","fee":1500,"dp":500}')`);
 await as("D", `insert into public.departures (trip_id, date, capacity) values ('d-trip','${D1}',20), ('d-trip','${D2}',20)`);
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 
 // Bookings: A (listed) and B (not listed) on D1; C on D2 (different date); F on D1 then cancels.
 const refA = (await book("A", D1, true)).rows[0].ref;

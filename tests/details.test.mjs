@@ -5,9 +5,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "0a83731:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const D = "d0000000-0000-0000-0000-00000000000d", J = "a0000000-0000-0000-0000-00000000000a";
 await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -34,7 +34,7 @@ await as(D, `insert into public.departures (trip_id, date, capacity) values ${Ob
 // before the rule: a booking 2 days out with names missing
 let r = await as(J, `select ref from public.book_trip('d-trip','${dates[2]}',3,'Cubao','2 AM','GCash','','',false,'[]'::jsonb,'{"name":"Mom","phone":"0917 000 0000"}'::jsonb)`);
 const oldRef = r.rows[0].ref;
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 check("Upgrade: a booking made before the rule keeps its missing names", (await one(`select status from bookings where ref='${oldRef}'`)) === "confirmed");
 check("Setting details_due_days = 3", (await one(`select value::int from app_settings where key='details_due_days'`)) === 3);
 

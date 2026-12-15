@@ -6,9 +6,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "eb1977a:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const ORG = "d0000000-0000-0000-0000-00000000000d", J = "a0000000-0000-0000-0000-00000000000a", K = "b0000000-0000-0000-0000-00000000000b";
 const V1 = "11111111-1111-4111-8111-111111111111", V2 = "22222222-2222-4222-8222-222222222222", V3 = "33333333-3333-4333-8333-333333333333";
@@ -35,7 +35,7 @@ await q(`select approve_organizer('${ORG}', p_approver => 'Test', p_checklist =>
 await as(ORG, `insert into public.trips (id, organizer_id, org_name, details) values ('f-trip','${ORG}','Org F','{"title":"Mt. F","fee":1500,"dp":500}')`);
 await as(ORG, `insert into public.trips (id, organizer_id, org_name, details, status) values ('f-draft','${ORG}','Org F','{"title":"Mt. G","fee":1500,"dp":500}','draft')`);
 await as(ORG, `insert into public.departures (trip_id, date, capacity) values ('f-trip','${D}',20)`);
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 check("Upgrade: event and admin tables exist, empty", (await count()) === 0 && (await q(`select count(*)::int n from pilot_admin_log`))[0].n === 0);
 
 // Logging: what anyone may log, and what's refused quietly
@@ -124,7 +124,7 @@ const a = (await q(`select * from pilot_admin_weekly`)).at(-1);
 check("Admin week: minutes, messages, corrections, support cases", Number(a.admin_minutes) === 45 && Number(a.messages) === 12 && Number(a.corrections) === 1 && Number(a.support_cases) === 2, a);
 check("Admin week: overbookings from the reconciliation log", Number(a.overbookings) === 1, a);
 
-await db.exec(current);
+await migrate(db);
 check("Running the schema again keeps the data", await count() === 8 && (await q(`select count(*)::int n from pilot_admin_log`))[0].n === 1, await count());
 
 console.log(`\n${pass} passed, ${fail} failed`);

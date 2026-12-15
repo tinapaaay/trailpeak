@@ -24,8 +24,8 @@ tinapaaay.github.io/trailpeak/?env=staging → staging project  (test data only)
 
 ### 2. Create the tables
 
-1. **SQL Editor → New query**, paste all of `supabase/schema.sql`, click **Run** ("Success. No rows returned").
-2. If it mentions **pg_cron**: **Database → Extensions**, turn on **pg_cron**, and run `schema.sql` again.
+1. **Database → Extensions**: turn on **pg_cron**.
+2. **SQL Editor → New query**: paste each file in `supabase/migrations/` in number order, clicking **Run** after each ("Success. No rows returned").
 3. **Don't run `seed.sql`.** Staging has no sample trips, the same as the live site.
 
 ### 3. Sign-in
@@ -89,13 +89,13 @@ The throwaway joiners stay in staging's Authentication → Users list; delete th
 
 ## Organizer dashboard test (no staging needed)
 
-`npm run e2e:dashboard --prefix tests` tests the organizer side against a **local fake database** (`tests/preview.mjs`: the real `schema.sql` in PGlite, a signed-in test organizer, made-up bookings), so it needs no network or accounts and starts fresh every run. It records a DP (and checks the joiner sees it in My trips), tries slot limits, closes and reopens a date, publishes a draft, and checks that archiving a trip with bookings is refused. It runs on every PR as the **dashboard** check.
+`npm run e2e:dashboard --prefix tests` tests the organizer side against a **local fake database** (`tests/preview.mjs`: the real migrations in PGlite, a signed-in test organizer, made-up bookings), so it needs no network or accounts and starts fresh every run. It records a DP (and checks the joiner sees it in My trips), tries slot limits, closes and reopens a date, publishes a draft, and checks that archiving a trip with bookings is refused. It runs on every PR as the **dashboard** check.
 
 Three more tests use the same fake database and run in that check: `e2e:flows` (everyday organizer and joiner actions, including slow-signal cases), `e2e:security` (attack text on every page) and `e2e:a11y` (WCAG scan at desktop and phone width, sideways scrolling, tap targets).
 
 ## Keeping staging up to date
 
-When a PR changes `supabase/schema.sql`, run it on **staging first**, try the change there, then run it on live after merging.
+When a PR adds a file to `supabase/migrations/`, paste that file on **staging first**, try the change there, then on live. `select * from schema_migrations order by version;` on each project shows whether they match (`supabase/migrations/README.md`).
 
 ## What staging doesn't cover
 

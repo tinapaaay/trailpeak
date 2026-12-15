@@ -15,7 +15,7 @@ A static site (GitHub Pages, no build step) plus a light Supabase backend. Joine
 2. **Never bypass the existing booking functions.** Booking, moving, cancelling, expiring and rebooking go through `book_trip`, `move_booking`, `cancel_booking`, `expire_holds` and `rebook_expired` (or functions that call them). Anything that makes a booking hold seats again must check capacity first.
 3. **Policy decides money states, not users.** A joiner can't set their own refund or payment outcome; refunds follow the trip's cancellation policy or an organizer/support action.
 4. **Privacy is enforced in the database.** Every new table has row-level security; signed-out users can read only public trip data; contacts and emergency details are for the booker and that trip's organizer only. Never put names, phones or emails in analytics.
-5. **`supabase/schema.sql` stays re-runnable** (safe to run twice) and upgrades the current live schema. Test both.
+5. **Database changes are new migration files** in `supabase/migrations/` (`npm run migration:new --prefix tests -- short-name`), applied once and in order (ADR-015). **Never edit a migration that's on `main`**; fix it with a new one. Regenerate the read-only `supabase/schema.sql` snapshot (`npm run snapshot --prefix tests`) and test the upgrade from the previous version.
 6. **No secrets.** Never ask for, use or commit the Supabase `service_role` key or database password. The publishable key in `config.js` is public by design.
 7. **Organizer and verified status** are set only by `approve_organizer` / `revoke_organizer` (ADR-003).
 8. **Typed text is never HTML.** Anything a person or the database supplied goes through `escapeHtml()` (or `textContent`) before it reaches a page; trip details pass through `tpCleanDetails()` (ADR-014). `npm run e2e:security --prefix tests` attacks every page.
@@ -28,5 +28,5 @@ A static site (GitHub Pages, no build step) plus a light Supabase backend. Joine
 - **ADRs:** if the PR chooses between real options, changes the database structure in a lasting way, picks a provider, or sets a rule other code must follow, write or update an ADR in `docs/adr/`.
 - **Be honest about gaps.** List anything unfinished or untested under "Not done" in the PR. Don't mark an issue fixed if part of it isn't.
 - **Don't merge your own PR.** The owner (or a reviewing assistant) merges after CI passes.
-- **After merge:** remind the owner to re-run `schema.sql` in the Supabase SQL editor if it changed: **staging first**, then live.
+- **After merge:** if the PR added a migration, remind the owner to paste **that file** into the Supabase SQL editor: **staging first**, then live (`supabase/migrations/README.md`).
 - **Staging:** `?env=staging` points the site at the staging Supabase project (`docs/testing/staging.md`). Ask the owner to try database changes there before live. Only publishable keys go in `config.js`.

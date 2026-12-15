@@ -5,10 +5,10 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Upgrade base: main right before joiner updates (after PR #111).
 const base = execFileSync("git", ["show", "e112475:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const A = "aaaaaaaa-0000-0000-0000-000000000001", J = "b0000000-0000-0000-0000-000000000001", K = "b0000000-0000-0000-0000-000000000002";
 const D = "2099-03-06", D2 = "2099-03-13";
@@ -39,8 +39,8 @@ await as(A, `insert into public.trips (id, organizer_id, org_name, details) valu
 await as(A, `insert into public.departures (trip_id, date, capacity) values ('a-trip','${D}',10), ('a-trip','${D2}',10)`);
 let r = await book(J, 2); if (!r.ok) throw new Error(r.err);
 const ref1 = r.rows[0].ref;
-await db.exec(current);
-await db.exec(current);
+await migrate(db);
+await migrate(db);
 r = await q(`select count(*)::int n from bookings`);
 check("Upgrade (run twice) keeps the existing booking", r[0].n === 1, r);
 r = await q(`select count(*)::int n from joiner_activity`);

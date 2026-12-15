@@ -5,9 +5,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "10d937f:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const ORG = "d0000000-0000-0000-0000-00000000000d", ORG2 = "e0000000-0000-0000-0000-00000000000e",
       J = "a0000000-0000-0000-0000-00000000000a", K = "b0000000-0000-0000-0000-00000000000b";
@@ -33,7 +33,7 @@ await db.exec(base);
 for (const u of [ORG, ORG2, J, K]) await db.query(`insert into auth.users (id) values ($1)`, [u]);
 for (const u of [ORG, ORG2]) await q(`select approve_organizer('${u}', p_approver => 'Test', p_checklist => '${CHECK}')`);
 await trip("old-trip"); await dates("old-trip");
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 check("Upgrade: existing trips become published", (await q(`select status from trips where id='old-trip'`))[0].status === "published");
 
 // Draft
@@ -118,7 +118,7 @@ r = await as(null, `select id from public.trips`, "anon");
 check("Owner's suspension switch (published = false) still hides a trip", r.ok && r.rows.length === 0, r);
 await q(`update trips set published = true where id = 'old-trip'`);
 
-await db.exec(current);
+await migrate(db);
 check("Running the schema again keeps statuses", (await q(`select string_agg(status, ',' order by id) s from trips`))[0].s === "archived,published");
 
 console.log(`\n${pass} passed, ${fail} failed`);

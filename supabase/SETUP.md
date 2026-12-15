@@ -15,7 +15,7 @@ This adds real accounts and shared trips and bookings. **Payments stay simulated
 ## 2. Create the tables
 
 1. In the left menu, open **SQL Editor** and click **New query**.
-2. Open `supabase/schema.sql` from this repo, copy all of it, paste it in, and click **Run**. You should see "Success. No rows returned".
+2. First turn on **pg_cron** (Database → Extensions). Then paste each file in `supabase/migrations/` in number order (`0001_baseline.sql`, then `0002_…`), clicking **Run** after each. You should see "Success. No rows returned". Don't paste `schema.sql`: it's a read-only snapshot.
 3. **Don't run `supabase/seed.sql`** on a new project. It adds the 6 old sample trips, which the site no longer shows (#89, #95); it's kept only for older databases and local tests.
 
 Both files are safe to run again later.
@@ -73,7 +73,9 @@ Google's screen will say "continue to fjssjgefufwuadrltvjf.supabase.co". Showing
 
 ## After an update
 
-When `schema.sql` changes (for example, the November 2026 updates added reviews, Manila-time date rules, joiner names with an emergency contact, organizer approval, the slots guard, and outside bookings), open **SQL Editor → New query**, paste all of `schema.sql` again and click **Run**. It keeps your existing accounts, trips and bookings. Run it right after pulling the update: the website and the database functions change together, so until you do, new features (and after the joiner-details update, new bookings) won't work.
+Database changes come as new numbered files in `supabase/migrations/` (since Dec 2026, ADR-015). When an update adds one, open **SQL Editor → New query**, paste **only that file** and click **Run**: staging first, then live. It keeps your existing accounts, trips and bookings, and refuses to run twice or out of order. Run it right after merging: the website and the database functions change together, so until you do, new features may not work. `select * from schema_migrations order by version;` shows which files a project has. Details: `supabase/migrations/README.md`.
+
+Before Dec 2026, every update meant pasting the whole `schema.sql` again; the notes below about "re-running" it describe that time.
 
 ## Dates, slots and closing
 
@@ -120,9 +122,9 @@ select * from app_settings;
 update app_settings set value = 8 where key = 'dp_hold_hours';        -- hold for 8 hours instead of 6
 ```
 
-Re-running `schema.sql` never resets a value you changed.
+Database updates never reset a value you changed.
 
-**The expiry job.** `schema.sql` turns on Supabase's **pg_cron** extension and schedules `expire_holds()` every 5 minutes. If the SQL editor shows a notice that pg_cron isn't set up, open **Database → Extensions**, turn on **pg_cron**, and run `schema.sql` again. Even without it, slots are released on time; only the "Expired" label waits until the next booking or page load. To check the job: `select jobname, schedule from cron.job;`
+**The expiry job.** `schema.sql` turns on Supabase's **pg_cron** extension and schedules `expire_holds()` every 5 minutes. If the SQL editor showed a notice that pg_cron isn't set up, open **Database → Extensions**, turn on **pg_cron**, and run the `cron.schedule(…)` line the notice gives. Even without it, slots are released on time; only the "Expired" label waits until the next booking or page load. To check the job: `select jobname, schedule from cron.job;`
 
 ## What's real and what's still simulated
 

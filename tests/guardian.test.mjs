@@ -5,9 +5,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "d4f6676:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const D = "d0000000-0000-0000-0000-00000000000d", J = "a0000000-0000-0000-0000-00000000000a";
 await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -35,7 +35,7 @@ await as(D, `insert into public.trips (id, organizer_id, org_name, details) valu
 await as(D, `insert into public.departures (trip_id, date, capacity) values ('d-trip','${DATE}',40)`);
 let r = await as(J, `select ref from public.book_trip('d-trip','${DATE}',2,'Cubao','2 AM','GCash','','',false,'[{"name":"Old Kid","age":"minor"}]'::jsonb,${EM})`);
 const legacy = r.rows[0].ref;
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 r = await db.query(`select booker, status from bookings where ref=$1`, [legacy]);
 check("Upgrade: an older booking keeps its data; the booker counts as 18 or older", r.rows[0].status === "confirmed" && r.rows[0].booker.age === "adult", r.rows[0]);
 

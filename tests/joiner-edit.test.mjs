@@ -8,11 +8,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { PGlite } from "@electric-sql/pglite";
+import { migrate } from "./migrations.mjs";
 
 const root = new URL("../", import.meta.url);
 const authCode = fs.readFileSync(new URL("auth.js", root), "utf8");
 const reserveHtml = fs.readFileSync(new URL("reserve.html", root), "utf8");
-const schemaSql = fs.readFileSync(new URL("supabase/schema.sql", root), "utf8");
 
 function makeFieldDom() {
   let nodes = new Map();
@@ -253,7 +253,7 @@ const check = (name, cond, detail) => {
     create schema auth; create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;`);
-  await db.exec(schemaSql);
+  await migrate(db);
   for (const u of [D, J]) await db.query(`insert into auth.users (id) values ($1)`, [u]);
   await db.query(`select approve_organizer('${D}', p_approver => 'Test', p_checklist => '{"id_checked":true,"payout_matches":true,"track_record":true,"permits_known":true,"safety_plan":true,"pilot_rules":true}')`);
   await db.query(`update profiles set name='Ana Reyes' where id='${J}'`);

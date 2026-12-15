@@ -4,9 +4,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "60349e9:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const ORG = "d0000000-0000-0000-0000-00000000000d", ORG2 = "e0000000-0000-0000-0000-00000000000e", J = "a0000000-0000-0000-0000-00000000000a";
 await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -27,7 +27,7 @@ for (const u of [ORG, ORG2, J]) await db.query(`insert into auth.users (id) valu
 for (const u of [ORG, ORG2]) await q(`select approve_organizer('${u}', p_approver => 'Test', p_checklist => '${CHECK}')`);
 await as(ORG, `insert into public.trips (id, organizer_id, org_name, details) values ('c-trip','${ORG}','Org C','{"title":"Mt. C","fee":1500,"dp":500}')`);
 await as(ORG, `insert into public.departures (trip_id, date, capacity) values ('c-trip','${D}',10), ('c-trip','${D2}',10)`);
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 check("Upgrade: log table exists and is empty", (await q(`select count(*)::int n from departure_checks`))[0].n === 0);
 
 const log = (uid, args, role) => as(uid, `select * from public.log_departure_check(${args})`, role);
@@ -83,7 +83,7 @@ r = await as(ORG, `insert into public.departure_checks (trip_id, date, organizer
 check("No direct inserts (the function checks the rules)", !r.ok && /permission denied/.test(r.err), r);
 check("Table rule backs the function: a reconciliation needs all three", !(await db.query(`insert into departure_checks (trip_id, date, organizer_id, kind, checked_by) values ('c-trip','${D}','${ORG}','reconciled','x')`).then(() => true, () => false)));
 
-await db.exec(current);
+await migrate(db);
 check("Running the schema again keeps the log", (await q(`select count(*)::int n from departure_checks`))[0].n === 4);
 
 console.log(`\n${pass} passed, ${fail} failed`);
