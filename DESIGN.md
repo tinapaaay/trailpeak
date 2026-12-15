@@ -381,6 +381,18 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.on-surface}"
     typography: "{typography.headline-sm}"
+  offline-bar:
+    backgroundColor: "{colors.tertiary-tint}"
+    textColor: "{colors.on-surface}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.md}"
+    padding: "{spacing.md}"
+  install-hint:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.on-surface}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.lg}"
+    padding: "{spacing.md}"
 ---
 
 # TrailPeak
@@ -695,3 +707,12 @@ The existing 44px round header avatar and a matching avatar beside the My trips 
 ### Direct cancellation-policy link
 
 The checkout policy link keeps the trip identifier in the hash and adds `?section=cancellation-policy`. The trip page focuses its Cancellation policy heading after rendering and scrolls it into view, with 120px of scroll margin for the sticky header and staging bar. Existing `trip.html#<trip-id>` links still open normally. Help links inside the dark booking panel use the `surface` text color for readable contrast. Policy wording and booking behavior are unchanged.
+
+## Installable app and offline joiner list (TP-064)
+
+TrailPeak installs to the home screen as a standalone app: a `primary` square icon with the header's mountain line drawing in `surface` (`icons/icon.svg`, drawn to PNG by `tests/make-icons.mjs`), `primary` as the theme color and `canvas` as the splash background. The mountain sits well inside the middle 80%, so Android can crop the same icon into a circle (a "maskable" icon).
+
+**`install-hint`** (dashboard only, organizers only): a `card` panel with 28px corners under the dashboard heading. A 17px bold heading "Keep your joiner list on your phone", one `text-meta` paragraph, then a `button-secondary` "Install TrailPeak" (only where the browser offers its own install prompt) and a "Not now" text button. Secondary, not primary, so it never competes with "Post a trip". On iPhone, where Safari has no install button, the paragraph gives the steps instead ("tap Share, then Add to Home Screen"). It disappears once the app is installed, and "Not now" hides it on that phone for good. No icon: the heading already says what it is.
+
+**`offline-bar`** (dashboard, when the bookings can't load and a saved list exists): the same lake-blue `tertiary-tint` panel as the Activity banner, with a `tertiary` alert icon, "**Offline.** Joiner list as of 6:42 AM, Sat, Dec 20. Reconnect to update." (or "**Can't reach TrailPeak.**" when the phone has signal but the server doesn't answer) and a `button-secondary` "Reload". Lake blue, not `error`: the list still works, so it's information, not a failure. In this state only the joiner list shows. Activity, money tiles, trips, payouts and every button that changes a booking are hidden, not disabled, so nothing looks clickable that can't work. "Copy joiner list" and the check-in boxes stay. When more than one date is saved, a `label-field` "Date" select above the list picks between them.
+

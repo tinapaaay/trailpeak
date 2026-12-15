@@ -2,6 +2,8 @@
 // lives in Supabase; api.js refreshes this copy (TP.sync) and clears it on sign-out.
 const TP_USER_KEY = "trailpeak.user";
 const TP_NEXT_KEY = "trailpeak.next";
+// The organizer's joiner list for upcoming dates, kept for offline use (TP-064, ADR-018).
+const TP_OFFLINE_KEY = "trailpeak.offline-joiners.v1";
 
 function getUser() {
   try { return JSON.parse(localStorage.getItem(TP_USER_KEY)); } catch { return null; }
@@ -16,6 +18,7 @@ function clearLocalAccount() {
       localStorage.removeItem(TP_USER_KEY);
       localStorage.removeItem(typeof TP_BOOKINGS_KEY !== "undefined" ? TP_BOOKINGS_KEY : "trailpeak.bookings");
       localStorage.removeItem(typeof TP_REVIEWS_KEY !== "undefined" ? TP_REVIEWS_KEY : "trailpeak.reviews");
+      localStorage.removeItem(TP_OFFLINE_KEY);   // the offline joiner list never outlives the sign-in
     }
     const toRemove = [];
     const len = Number(localStorage.length) || 0;
@@ -524,3 +527,34 @@ function missingDetails(b) {
 }
 const missingText = list => list.map(m => m.item === "names" ? `${m.count} joiner${m.count === 1 ? "'s name" : "s' names"}` : m.item === "emergency" ? "the emergency contact" : "a guardian for someone under 18").join(", ");
 const niceShort = iso => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+
+// ---- Offline joiner list (TP-064, ADR-018) ------------------------------------------------
+// The dashboard saves the joiner list for upcoming dates whenever it loads online, replacing the
+// whole copy, so details the server deleted disappear here too. It is tied to one account, only
+// read back for that account, cleared on sign-out (clearLocalAccount), and a date is dropped the
+// day after it, even if the phone never comes back online.
+const offlineKeepFrom = () => isoAddDays(manilaToday(), -1);
+function saveOfflineJoiners(userId, dates, now = Date.now()) {
+  if (!userId) return;
+  const keep = (dates || []).filter(d => d && d.date >= manilaToday());
+  try {
+    if (!keep.length) localStorage.removeItem(TP_OFFLINE_KEY);
+    else localStorage.setItem(TP_OFFLINE_KEY, JSON.stringify({ userId, savedAt: now, dates: keep }));
+  } catch { /* storage full or blocked: no offline copy */ }
+}
+function loadOfflineJoiners(userId) {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(TP_OFFLINE_KEY)); } catch { /* unreadable: treat as none */ }
+  if (!saved || !userId || saved.userId !== userId || !Array.isArray(saved.dates)) return null;
+  const dates = saved.dates.filter(d => d && typeof d.date === "string" && d.date >= offlineKeepFrom());
+  if (dates.length !== saved.dates.length) {
+    try { dates.length ? localStorage.setItem(TP_OFFLINE_KEY, JSON.stringify({ ...saved, dates })) : localStorage.removeItem(TP_OFFLINE_KEY); } catch { /* ignore */ }
+  }
+  return dates.length ? { savedAt: saved.savedAt, dates } : null;
+}
+
+// Installable app (TP-064): register the service worker (sw.js) on every page. Only on https
+// or localhost, where browsers allow it.
+if (typeof navigator !== "undefined" && navigator.serviceWorker && typeof window !== "undefined" && window.isSecureContext) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => { /* not available: site works as before */ }); });
+}

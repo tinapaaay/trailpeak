@@ -119,7 +119,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(url.pathname==='/config.js'){res.setHeader('Content-Type','text/javascript');res.end(bridge);return;}
  const f=path.resolve(root,'.'+(url.pathname==='/'?'/dashboard.html':url.pathname));
  if(!f.startsWith(root+'/')||!existsSync(f)){res.writeHead(404);res.end();return;}
- const type={'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.extname(f)]||'application/octet-stream';res.setHeader('Content-Type',type);
+ const type={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2'}[path.extname(f)]||'application/octet-stream';res.setHeader('Content-Type',type);
  let data=readFileSync(f);if(f.endsWith('.html'))data=data.toString().replace(/<script src="https:\/\/cdn.jsdelivr.net[^>]+><\/script>/,'');
  res.end(data);
 }catch(e){res.writeHead(500);res.end(e.message);}});
