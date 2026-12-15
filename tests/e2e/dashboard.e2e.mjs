@@ -87,7 +87,8 @@ try {
   check("Recording a DP updates the joiner's row", true);
   await openDashboard();
   const tiles = await page.locator("main").innerText();
-  check("The DP record survives a reload (DPs recorded ₱1,500)", /DPS RECORDED\s*₱1,500/i.test(tiles), tiles.match(/DPS RECORDED[\s\S]{0,40}/i)?.[0]);
+  // ₱1,500 recorded here, plus the ₱500 already recorded on the date-cancel booking (TP-CXD) in the fixture.
+  check("The DP record survives a reload (DPs recorded ₱2,000)", /DPS RECORDED\s*₱2,000/i.test(tiles), tiles.match(/DPS RECORDED[\s\S]{0,40}/i)?.[0]);
 
   // 3. The joiner sees it in My trips.
   const joiner = await (await browser.newContext()).newPage();

@@ -375,6 +375,17 @@ async function start() {
   let selected = keys().find(k => state[k].bookings.length && !isPastDate(state[k].date)) || keys().find(k => !isPastDate(state[k].date)) || keys()[0];
 
   const bookedOf = s => s.bookings.reduce((a, b) => a + b.size, 0);
+  // What cancelling a date does (TP-068): the database cancels every booking on it and marks a
+  // recorded DP for refund; a DP reference with no recorded DP is for the organizer to check.
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  function cancelEffect(s) {
+    const n = s.bookings.length, refund = s.bookings.filter(b => receivedOf(b) > 0).length;
+    const check = s.bookings.filter(b => !receivedOf(b) && b.dpSentAt).length;
+    if (!n) return "No one is booked on it.";
+    return `${plural(n, "booking", "bookings")} will be cancelled`
+      + (refund ? ` and ${plural(refund, "DP", "DPs")} marked for you to refund` : "")
+      + (check ? `; check ${plural(check, "DP reference", "DP references")} sent but not recorded` : "") + ".";
+  }
   const historyOf = b => (receipts || []).filter(r => b.outsideId ? r.outside_id === b.outsideId : r.booking_ref === b.bookingRef);
   const receiptOf = b => historyOf(b)[0];
   const receivedOf = b => receiptOf(b)?.amount || 0;
@@ -444,7 +455,7 @@ async function start() {
               <p class="error" id="cap-err-${id}" hidden><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span></span></p>
             </form>` : ""}
           ${s.confirm ? `<div class="confirm" role="group" aria-labelledby="c-${k.replace(/\W/g, "")}">
-              <p id="c-${k.replace(/\W/g, "")}"><strong>Cancel ${nice(s.date)} for weather?</strong> ${bookedOf(s)} ${bookedOf(s) === 1 ? "joiner" : "joiners"} will get a text offering another date or a full DP refund, as your cancellation policy says.</p>
+              <p id="c-${k.replace(/\W/g, "")}"><strong>Cancel ${nice(s.date)}?</strong> ${cancelEffect(s)}${s.bookings.length ? " Joiners see it in My trips. Text messages aren't connected yet, so tell them yourself too." : ""} A cancelled date can't be reopened.</p>
               <div class="actions"><button type="button" class="btn btn-danger label-caps" data-confirm="${k}">Cancel this date</button><button type="button" class="btn btn-secondary label-caps" data-keep="${k}">Keep the date</button></div>
             </div>` : ""}
           ${reconLine(s)}
@@ -874,11 +885,13 @@ async function start() {
     if (d.keep) { state[d.keep].confirm = false; renderTrips(); say("Date kept."); }
     if (d.confirm) {
       const s = state[d.confirm];
+      const effect = cancelEffect(s).replace(" will be ", " ").replace("marked for you to refund", "to refund");
       try { await TP.setDateStatus(s.trip.id, s.date, "cancelled"); } catch (err) { say(err.message); return; }
       s.confirm = false; s.status = "cancelled";
-      s.note = `Cancelled for weather. Text messages aren't connected yet, so tell the ${bookedOf(s)} joiners yourself: move to another date or a full DP refund.`;
+      s.note = s.bookings.length ? `Date cancelled: ${effect} Tell your joiners yourself too: text messages aren't connected yet.` : "Date cancelled.";
+      s.bookings = [];   // the database cancelled them; they're no longer on this date
       if (selected === d.confirm) selected = keys().find(k => state[k].status !== "cancelled" && state[k].bookings.length) || selected;
-      renderAll(); say(`${nice(s.date)} cancelled. Joiners notified.`);
+      renderAll(); say(`${nice(s.date)} cancelled. ${s.note}`);
     }
     if (d.publish || d.archive || d.restore) {
       const id = d.publish || d.archive || d.restore, t2 = mine.find(x => x.id === id);

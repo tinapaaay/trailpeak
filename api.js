@@ -91,7 +91,7 @@ function tpBooking(b, receipts = null) {
     dp: b.dp, expectedDp: b.dp, receivedDp: receipts === null ? null : (receipt?.amount || 0),
     receipt, paymentsReady: receipts !== null, totalFee: b.dp + b.balance,
     balance: receipts === null ? null : b.dp + b.balance - (receipt?.amount || 0), wallet: b.wallet, walletNumber: b.wallet_number, names: b.names || "",
-    listed: b.listed, displayName: b.display_name, status: b.status, moved: b.moved, note: b.note, bookedAt: b.created_at,
+    listed: b.listed, displayName: b.display_name, status: b.status, refundStatus: b.refund_status || "none", moved: b.moved, note: b.note, bookedAt: b.created_at,
     companions: b.companions || [], emergency: b.emergency || null, booker: b.booker || { age: "adult" } };
 }
 function tpUser(p, email, unread = 0, authUser = null) {
