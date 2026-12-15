@@ -6,9 +6,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "645658b:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const ORG = "d0000000-0000-0000-0000-00000000000d", ORG2 = "e0000000-0000-0000-0000-00000000000e",
       J = "a0000000-0000-0000-0000-00000000000a", K = "b0000000-0000-0000-0000-00000000000b";
@@ -48,7 +48,7 @@ await as(J, `select public.send_dp_reference('${oldPaid}', 'R2')`);
 await receipt(oldPaid, 500);
 await q(`update bookings set hold_until = now() - interval '1 minute' where ref = '${oldExpired}'`);
 await q(`select public.expire_holds()`);
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 check("Backfill: no reference -> none", (await st(oldNone)).payment_status === "none");
 check("Backfill: reference sent -> pending", (await st(oldSent)).payment_status === "pending");
 check("Backfill: full DP recorded -> confirmed", (await st(oldPaid)).payment_status === "confirmed");
@@ -186,7 +186,7 @@ const bad = await q(`select b.ref, b.size, public.booking_holds_seat(b.status, b
   having sum(h.slots_affected) <> case when public.booking_holds_seat(b.status, b.hold_until, b.dp_sent_at) then b.size else 0 end`);
 check("Seats in history match seats held, for every booking made after the upgrade", bad.length === 0, bad);
 
-await db.exec(current);
+await migrate(db);
 check("Running the schema again keeps states and history", (await st(early)).refund_status === "completed" && (await hist(early)).length >= 4);
 
 console.log(`\n${pass} passed, ${fail} failed`);

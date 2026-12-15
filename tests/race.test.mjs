@@ -6,10 +6,10 @@ import pg from "pg";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const URL = process.env.DATABASE_URL;
 if (!URL) { console.log("race.test.mjs skipped: set DATABASE_URL to a disposable Postgres to run the concurrency tests."); process.exit(0); }
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const schema = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 
 const admin = new pg.Client({ connectionString: URL }); await admin.connect();
 await admin.query(`drop schema if exists public cascade; create schema public; drop schema if exists auth cascade;
@@ -22,7 +22,7 @@ await admin.query(`drop schema if exists public cascade; create schema public; d
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
   grant usage on schema public to anon, authenticated;`);
-await admin.query(schema);
+await migrate(admin);
 
 const ORG = "d0000000-0000-0000-0000-00000000000d";
 const joiners = Array.from({ length: 16 }, (_, i) => `a0000000-0000-0000-0000-0000000000${String(i + 10).padStart(2, "0")}`);

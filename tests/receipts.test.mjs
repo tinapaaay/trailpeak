@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
+import { migrate } from "./migrations.mjs";
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db = new PGlite();
-const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
 const oldSchema = execFileSync('git', ['show','f4c51425f2af2ce4de127005a4a8875b2e47028a:supabase/schema.sql'], {cwd:new URL('..',import.meta.url),encoding:'utf8'});
 const org='10000000-0000-0000-0000-000000000001',other='10000000-0000-0000-0000-000000000002',joiner='10000000-0000-0000-0000-000000000003';
 await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth;
@@ -19,7 +19,7 @@ await db.exec(`insert into departures(trip_id,date,capacity) values ('test','209
  values ('TP-TEST','test','2099-01-01','${joiner}',2,'Cubao','2 AM',1000,1998,'GCash','test');
  insert into outside_bookings(request_id,trip_id,date,created_by,name,size,pickup,source)
  values ('20000000-0000-0000-0000-000000000001','test','2099-01-01','${org}','Outside Tester',2,'Cubao','messenger');`);
-await db.exec(schema); await db.exec(schema);
+await migrate(db); await migrate(db);
 let passes=0;
 async function test(name,fn){await fn();console.log('PASS',name);passes++;}
 async function as(user,fn,role='authenticated') {await db.exec(`set role ${role};`);await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user||'']);try{return await fn();}finally{await db.exec('reset role');}}
@@ -73,7 +73,7 @@ await test('outside booking cannot target sample trip',()=>as(org,()=>assert.rej
 await test('client cannot flip demo ownership into pilot mode',async()=>as(org,async()=>{await db.query("update trips set organizer_id=$1 where id='demo'",[org]);assert.equal((await one("select organizer_id from trips where id='demo'")).organizer_id,null);}));
 await test('denied demo actions leave pilot capacity and receipts unchanged',async()=>{assert.deepEqual(await one("select seats_taken('test','2099-01-01') taken"),pilotSeats);assert.equal((await one("select count(*)::int n from dp_receipts where booking_ref='TP-DEMO'")).n,0);});
 await test('revoked organizer cannot record a DP',async()=>{await db.query("update profiles set role='joiner',organizer_status='revoked' where id=$1",[org]);await as(org,()=>assert.rejects(call({previous:zero.id})));});
-await test('schema rerun preserves receipt history',async()=>{await db.exec(schema);assert.equal((await one('select count(*)::int n from dp_receipts')).n,4);});
+await test('schema rerun preserves receipt history',async()=>{await migrate(db);assert.equal((await one('select count(*)::int n from dp_receipts')).n,4);});
 // Fresh install path also parses, independent of the upgrade fixture.
 console.log(`${passes} receipt database tests passed. PGlite is single-connection; true concurrent races and live Supabase are not exercised.`);
 await db.close();

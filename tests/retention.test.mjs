@@ -6,9 +6,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "1343bfa:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const ORG = "d0000000-0000-0000-0000-00000000000d", ORG2 = "e0000000-0000-0000-0000-00000000000e",
       J = "a0000000-0000-0000-0000-00000000000a", K = "b0000000-0000-0000-0000-00000000000b";
@@ -46,7 +46,7 @@ const moveTo = async (ref, offset) => {
 };
 const oldRef = await book(J); await moveTo(oldRef, -31);
 
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 check("Upgrade: old booking kept its details until the job runs", (await q(`select names from bookings where ref=$1`, [oldRef]))[0].names === "Ben Cruz, Cara Cruz");
 
 // Bookings at the boundary: 30 days ago (kept), 31 days ago (deleted), upcoming (kept)

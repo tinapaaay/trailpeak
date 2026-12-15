@@ -7,10 +7,10 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Upgrade base: main right before this change (after PR #130).
 const base = execFileSync("git", ["show", "6f40b7c:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const A = "aaaaaaaa-0000-0000-0000-000000000001", J = "b0000000-0000-0000-0000-000000000001",
       K = "b0000000-0000-0000-0000-000000000002", L = "b0000000-0000-0000-0000-000000000003";
@@ -48,8 +48,8 @@ await must(cancelDate(OLD));
 check("Before this change: a cancelled date's booking stays confirmed (the bug)", (await row(oldRef)).status === "confirmed", await row(oldRef));
 const oldFeed = (await feed(J, oldRef)).length, oldOrg = (await orgLines(OLD)).length;
 
-await db.exec(current);
-await db.exec(current);
+await migrate(db);
+await migrate(db);
 let r = await row(oldRef);
 check("Upgrade (run twice) cancels bookings left on dates cancelled earlier", r.status === "cancelled" && r.refund_status === "none", r);
 check("...and outside bookings on them", (await q(`select status from outside_bookings where id = '${oldOut}'`))[0].status === "cancelled");

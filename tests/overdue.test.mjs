@@ -5,9 +5,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "8392957:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const D = "d0000000-0000-0000-0000-00000000000d", E = "e0000000-0000-0000-0000-00000000000e", J = "a0000000-0000-0000-0000-00000000000a";
 await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -34,7 +34,7 @@ for (const u of [D, E]) await q(`select approve_organizer('${u}', p_approver => 
 await q(`update profiles set name='Ana Reyes' where id='${J}'`);
 await as(D, `insert into public.trips (id, organizer_id, org_name, details) values ('d-trip','${D}','Org D','{"title":"Mt. D","fee":1500,"dp":500}')`);
 await as(D, `insert into public.departures (trip_id, date, capacity) values ('d-trip','${D20}',10), ('d-trip','${D40}',10)`);
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 
 // Bookings made while names could still wait
 const partial = (await book(D20, 3, 1)).rows[0].ref;      // 1 of 2 names

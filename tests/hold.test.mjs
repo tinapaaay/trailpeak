@@ -6,9 +6,9 @@ import fs from "fs";
 import { execFileSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const base = execFileSync("git", ["show", "eb64d6e:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
-const current = fs.readFileSync(path.join(root, "supabase/schema.sql"), "utf8");
 const db = new PGlite();
 const A = "aaaaaaaa-0000-0000-0000-000000000001", C = "cccccccc-0000-0000-0000-000000000003";
 const J1 = "b0000000-0000-0000-0000-000000000001", J2 = "b0000000-0000-0000-0000-000000000002", J3 = "b0000000-0000-0000-0000-000000000003";
@@ -39,7 +39,7 @@ await as(A, `insert into public.trips (id, organizer_id, org_name, details) valu
 for (const d of [FAR, SOON, day(3), day(4)]) await as(A, `insert into public.departures (trip_id, date, capacity) values ('a-trip','${d}',4)`);
 let r = await as(J1, `select ref from public.book_trip('a-trip','${day(4)}',1,'Cubao','2:00 AM','GCash','','',false,'[]'::jsonb,'{"name":"Mom","phone":"0917 000 0000"}'::jsonb)`);
 const legacy = r.rows[0].ref;
-await db.exec(current); await db.exec(current);
+await migrate(db); await migrate(db);
 
 // Upgrade
 r = await status(legacy);
@@ -59,7 +59,7 @@ check("Boundary: trip exactly 3 days away gets the short 2-hour hold", r.ok && M
 r = await book(J3, 1, day(4));
 check("Boundary: trip 4 days away gets the 6-hour hold", r.ok && Math.abs(hoursOf(r.rows[0].hold_until) - 6) < 0.05, r);
 await q(`update app_settings set value = 8 where key = 'dp_hold_hours'`);
-await db.exec(current);
+await migrate(db);
 r = await q(`select value::int v from app_settings where key='dp_hold_hours'`);
 check("Changing the setting sticks, even after re-running schema.sql", r[0].v === 8, r);
 r = await book(J3, 1);

@@ -4,9 +4,9 @@
 import fs from "node:fs";
 import vm from "node:vm";
 import { PGlite } from "@electric-sql/pglite";
+import { migrate } from "./migrations.mjs";
 
 const root = new URL("../", import.meta.url);
-const schemaSql = fs.readFileSync(new URL("supabase/schema.sql", root), "utf8");
 const authCode = fs.readFileSync(new URL("auth.js", root), "utf8");
 
 let pass = 0, fail = 0;
@@ -20,17 +20,17 @@ await db.exec(`create role anon nologin; create role authenticated nologin; crea
   create schema auth; create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;`);
-await db.exec(schemaSql);
-await db.exec(schemaSql);
-check("schema.sql runs twice cleanly", true);
+await migrate(db);
+check("Migrations build the database", true);
 
-// Upgrade path: a database from before #93 has neither column; re-running adds them.
+// Upgrade path: a project from before #93 has neither column; pasting 0001 adds them.
 await db.exec(`drop trigger if exists tidy_profile_details on public.profiles;
-  alter table public.profiles drop column age_group, drop column emergency;`);
-await db.exec(schemaSql);
+  alter table public.profiles drop column age_group, drop column emergency;
+  delete from public.schema_migrations;`);
+await migrate(db);
 const cols = (await db.query(`select column_name from information_schema.columns
   where table_schema='public' and table_name='profiles' and column_name in ('age_group','emergency')`)).rows.map(r => r.column_name).sort();
-check("Re-running schema.sql on an older database adds age_group and emergency", cols.join() === "age_group,emergency", cols);
+check("The baseline on an older database adds age_group and emergency", cols.join() === "age_group,emergency", cols);
 
 for (const u of [A, B]) await db.query(`insert into auth.users (id, raw_user_meta_data) values ($1, '{"name":"Test"}')`, [u]);
 const as = async (who, sql, params) => {

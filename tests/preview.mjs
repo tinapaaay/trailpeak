@@ -3,6 +3,7 @@ import http from 'node:http';
 import {readFileSync, existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
+import { migrate } from './migrations.mjs';
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db = new PGlite(); const root=path.resolve(fileURLToPath(new URL('..',import.meta.url)));
 const org='10000000-0000-0000-0000-000000000001', joiner='10000000-0000-0000-0000-000000000003';
@@ -10,7 +11,7 @@ await db.exec(`create role anon;create role authenticated;create role service_ro
 create table auth.users(id uuid primary key,raw_user_meta_data jsonb default '{}');
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 grant usage on schema auth to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;`);
-await db.exec(readFileSync(path.join(root,'supabase/schema.sql'),'utf8'));
+await migrate(db);
 await db.query('insert into auth.users(id) values ($1),($2)',[org,joiner]);
 await db.query("update profiles set role='organizer',organizer_status='approved',name='Test Organizer',org='Local Trail Test',phone='+63 917 000 1111' where id=$1",[org]);
 await db.query("update profiles set name='Test Joiner',phone='synthetic' where id=$1",[joiner]);

@@ -1,6 +1,6 @@
 # ADR-015: Change the database through numbered migration files, recorded in a ledger
 
-**Status:** Accepted (Option C), Nov 20, 2026. Implement before P0 Payments work starts (TP-025–TP-031)
+**Status:** Accepted (Option C), Nov 20, 2026. Implemented Dec 15, 2026 (TP-063, #112)
 **Date:** 2026-11-20
 **Deciders:** Christine (product owner)
 **Related:** ADR-001 (static site + Supabase), ADR-009 (concurrency), ADR-014 (untrusted text), architecture review of Nov 20, 2026
@@ -79,8 +79,8 @@ Option A was right for fast early building; its weakness is the safety of later 
 ## Action items
 
 1. [x] Owner decides: Option C accepted, Nov 20, 2026.
-2. [ ] Add `schema_migrations`, `supabase/migrations/0001_baseline.sql` and a one-time "mark as 0001" step for staging and live.
-3. [ ] Test helper that builds the database from migrations; switch the 20 test files to it.
-4. [ ] CI checks: sequence, no edits to applied files, snapshot matches.
-5. [ ] Update AGENTS.md (rule 5), the PR template's "After merge" line, `supabase/SETUP.md` and `docs/testing/staging.md`.
+2. [x] Add `schema_migrations` and `supabase/migrations/0001_baseline.sql`. No separate "mark" step was needed: 0001 is the old re-runnable `schema.sql`, so pasting it on staging and live brings them up to date and records 0001 in one go. Owner pastes it on staging, then live.
+3. [x] `tests/migrations.mjs` (`migrate(db, { upTo })`); all database tests, the race test and the fake-database preview use it.
+4. [x] `tests/migrations.test.mjs` in the unit tests: names and sequence, each file's checks, no edits to files on `main`, run-once / in-order / all-or-nothing, ledger closed to the website, snapshot matches (`pg_dump` via `@electric-sql/pglite-tools`).
+5. [x] AGENTS.md rule 5, the PR template, `supabase/SETUP.md`, `docs/testing/staging.md`, plus `supabase/migrations/README.md`.
 6. [ ] First real use: the next schema change ships as `0002_…`.
