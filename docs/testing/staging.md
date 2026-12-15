@@ -70,7 +70,20 @@ It needs, on **staging only**:
 
 Run it on your computer: `npm ci --prefix tests`, `npx --prefix tests playwright install chromium`, then `npm run e2e --prefix tests`. It refuses to run if `config.js` points staging at the live project.
 
-**Daily check:** the same test runs every morning at 7:00 (GitHub Actions → "Staging booking check (daily)"). If it fails, GitHub emails you. The usual reason is that the test trip ran out of dates 4+ days away: add one date per month for the next year. You can also run it any time with **Run workflow** on that page.
+**Daily check:** the same test runs every morning at 7:00 (GitHub Actions → "Staging booking check (daily)"). You can also run it any time with **Run workflow** on that page.
+
+**When it fails** (TP-069, #121), it opens an issue called **"Daily staging check failed"** (label `staging-check`) that says why in one sentence:
+
+| Why | What to do |
+|---|---|
+| Staging is probably paused | Supabase → **trailpeak-staging** → **Restore project**. Free projects pause after about a week without use. |
+| The test trip has run out of dates | Add dates 4+ days away to the staging test trip (one per month for the next year). |
+| Anonymous sign-ins are off | Turn them back on in staging (see step 1 above). |
+| Anything else | The issue names the failed step; open the run log for details. |
+
+While it keeps failing, each day adds a comment to that same issue instead of opening a new one. The first run that passes comments "Passing again" and closes it.
+
+**To test the alert:** Run workflow → tick **Pretend staging is paused** → Run. The check points at an address that doesn't exist, so it fails as if staging were paused and opens the issue. Run it again without the tick to close the issue.
 
 The throwaway joiners stay in staging's Authentication → Users list; delete them now and then if you like.
 

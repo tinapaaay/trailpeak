@@ -7,6 +7,10 @@
 //
 // Needs on staging: a published trip by an approved organizer with a date at least 4 days away
 // and 2+ slots left. Set E2E_TRIP_ID to pick one. See docs/testing/staging.md.
+//
+// When it fails, the first failure is turned into one plain sentence (staging-reason.mjs) and
+// written to E2E_REASON_FILE and the run summary; the daily workflow puts it in an alert issue.
+// E2E_PRETEND_PAUSED=1 points the check at an address that doesn't exist, to test that alert.
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -14,18 +18,25 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createClient } from "@supabase/supabase-js";
+import { explainFailure, checkReachable } from "./staging-reason.mjs";
 
 const root = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
-let pass = 0, fail = 0;
-const check = (name, cond, detail) => { if (cond) { pass++; console.log("ok  ", name); } else { fail++; console.error("FAIL", name, detail ?? ""); } };
+let pass = 0, fail = 0, firstFailure = null;
+const check = (name, cond, detail) => {
+  if (cond) { pass++; console.log("ok  ", name); return; }
+  fail++; console.error("FAIL", name, detail ?? "");
+  firstFailure ??= detail ? `${name}: ${typeof detail === "string" ? detail : JSON.stringify(detail)}` : name;
+};
 
 // Staging connection, read from config.js exactly as the site reads it.
 const mem = new Map();
 const store = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
 const cfgCtx = { URLSearchParams, location: { search: "?env=staging" }, localStorage: store, sessionStorage: store, window: {} };
 vm.createContext(cfgCtx); vm.runInContext(fs.readFileSync(path.join(root, "config.js"), "utf8"), cfgCtx);
-const { url, anonKey } = cfgCtx.window.TRAILPEAK_SUPABASE;
+const { anonKey } = cfgCtx.window.TRAILPEAK_SUPABASE;
+let { url } = cfgCtx.window.TRAILPEAK_SUPABASE;
 if (!url || /fjssjgefufwuadrltvjf/.test(url)) { console.error("Refusing to run: staging isn't configured, or it points at the live project."); process.exit(1); }
+if (process.env.E2E_PRETEND_PAUSED === "1") { url = "https://paused-staging-test.invalid"; console.log("     pretending staging is paused (E2E_PRETEND_PAUSED)"); }
 const projectRef = new URL(url).hostname.split(".")[0];
 
 // Serve this checkout (unless a deployed site was given).
@@ -47,6 +58,10 @@ base = base.replace(/\/$/, "");
 const db = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
 let browser, ref = null;
 try {
+  // 0. Is staging up at all? A paused project fails here, with a clear reason.
+  await checkReachable(url, anonKey);
+  check("Staging answers", true);
+
   // 1. A throwaway joiner with a name and number (the site asks for both before booking).
   const { data: anon, error: e1 } = await db.auth.signInAnonymously();
   if (e1) throw new Error(`Anonymous sign-in failed (is it turned on in staging? Authentication → Sign In / Providers): ${e1.message}`);
@@ -128,6 +143,7 @@ try {
   check("No script errors on the way", errors.length === 0, errors);
 } catch (e) {
   fail++; console.error("FAIL", e.message);
+  firstFailure ??= e.message;
 } finally {
   // 8. Clean up: cancel the test booking so its slots go back.
   if (ref) {
@@ -139,4 +155,10 @@ try {
   await db.auth.signOut().catch(() => {});
 }
 console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) {
+  const reason = explainFailure(firstFailure);
+  console.error(`\nWhy: ${reason}`);
+  if (process.env.E2E_REASON_FILE) fs.writeFileSync(process.env.E2E_REASON_FILE, reason + "\n");
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Staging check failed\n\n${reason}\n`);
+}
 process.exit(fail ? 1 : 0);
