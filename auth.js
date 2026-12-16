@@ -130,6 +130,21 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// On pages whose address says what to show (trip.html#<trip>, org.html#<organizer>), a link to a
+// section like "#book" would replace that and open a trip called "book". These links scroll and
+// move focus to the section instead, and leave the address alone.
+function keepHashOnSectionLinks() {
+  document.addEventListener("click", e => {
+    const link = e.target.closest?.('a[href^="#"]');
+    const section = link && document.getElementById(link.getAttribute("href").slice(1));
+    if (!section) return;
+    e.preventDefault();
+    if (!section.hasAttribute("tabindex")) section.tabIndex = -1;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+  });
+}
+
 // Header: "Sign in" when signed out, an initials menu when signed in.
 function renderAccount() {
   if (typeof document === "undefined" || !document.querySelector) return;
