@@ -245,9 +245,6 @@ if (alreadyOrganizer) {
 }
 if (!alreadyOrganizer && !applied && !revoked) {
 const data = { idVerified: false, business: "none" };
-const digits = v => v.replace(/\D/g, "");
-const validPhone = v => /^9\d{9}$/.test(digits(v));
-const pretty = v => { const d = digits(v); return `+63 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`; };
 const norm = s => s.trim().toLowerCase().replace(/\s+/g, " ");
 
 function go(n) {
@@ -281,17 +278,17 @@ document.querySelectorAll("[data-back]").forEach(b => b.onclick = () => go(Numbe
 if (existing) {
   $("name").value = existing.name || "";
   $("email").value = existing.email || "";
-  if (existing.phone) $("phone").value = digits(existing.phone).slice(2);
+  if (existing.phone) $("phone").value = jdLocal(existing.phone);
 }
 
 $("s1").addEventListener("submit", e => {
   e.preventDefault();
   const ok = fail(1, !$("name").value.trim() ? "Enter your full name as it appears on your ID." : "", $("name"))
     && fail(1, !$("org").value.trim() ? "Enter the name joiners will see on your trips." : "", $("org"))
-    && fail(1, !validPhone($("phone").value) ? "Enter a 10-digit mobile number that starts with 9." : "", $("phone"))
+    && fail(1, !phMobile($("phone").value) ? "Enter a 10-digit mobile number that starts with 9." : "", $("phone"))
     && fail(1, !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("email").value.trim()) ? "Enter an email address like you@example.com." : "", $("email"));
   if (!ok) return;
-  Object.assign(data, { name: $("name").value.trim(), org: $("org").value.trim(), phone: pretty($("phone").value), email: $("email").value.trim() });
+  Object.assign(data, { name: $("name").value.trim(), org: $("org").value.trim(), phone: phMobile($("phone").value), email: $("email").value.trim() });
   $("wname").value = data.name;
   go(2);
 });
@@ -319,10 +316,10 @@ $("skip3").onclick = () => { data.business = "none"; fail(3, ""); go(4); };
 
 $("s4").addEventListener("submit", e => {
   e.preventDefault();
-  const ok = fail(4, !validPhone($("wnum").value) ? "Enter the 10-digit wallet number that starts with 9." : "", $("wnum"))
+  const ok = fail(4, !phMobile($("wnum").value) ? "Enter the 10-digit wallet number that starts with 9." : "", $("wnum"))
     && fail(4, norm($("wname").value) !== norm(data.name) ? `The account name must match your ID name: ${data.name}.` : "", $("wname"));
   if (!ok) return;
-  data.payout = { wallet: document.querySelector('input[name="wallet"]:checked').value, number: pretty($("wnum").value) };
+  data.payout = { wallet: document.querySelector('input[name="wallet"]:checked').value, number: phMobile($("wnum").value) };
   // Sends an application. The database never lets an account make itself an organizer or
   // verified; the owner approves it (see supabase/SETUP.md).
   TP.applyAsOrganizer({ name: data.name, phone: data.phone, org: data.org, payout: data.payout,

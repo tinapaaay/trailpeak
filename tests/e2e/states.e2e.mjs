@@ -186,6 +186,93 @@ try {
       is(got, "Sat, Jan 9 | Sat, Nov 7, 2026", url);
     }
   });
+
+  // ---- Mobile numbers: the ways people type them, saved in one format
+  const typed = ["917 123 4567", "0917 123 4567", "+63 917 123 4567"], wrong = ["0917 123 456", "0917 123 45678", "02 8123 4567"], saved = "+63 917 123 4567";
+  await step("Sign-in: 917…, 0917… and +63 917… all save as +63 917 123 4567", async () => {
+    const got = [];
+    const p = await open({ query: J, answer: q => q.table !== "profiles" ? undefined : q.update ? (got.push(q.update.phone), { data: null, error: null })
+      : { data: { id: "10000000-0000-0000-0000-000000000003", name: "Test Joiner", phone: "", role: "joiner" }, error: null } });
+    // The fake sign-in has no onAuthStateChange, which this page listens to.
+    await p.route("**/config.js", async r => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replace("auth:{getSession", "auth:{onAuthStateChange:()=>{},getSession") }); });
+    for (const number of [...wrong, ...typed]) {
+      await p.goto(`${base}/signin.html${J}`); await p.locator("#pphone").waitFor();
+      await p.locator("#pphone").fill(number); await p.locator("#agree").check();
+      const before = got.length;
+      await p.locator('#step-profile button[type="submit"]').click(); await p.waitForTimeout(300);
+      if (wrong.includes(number)) { is(got.length, before, `${number} saved`); is(await focused(p), "pphone", `focus after ${number}`); }
+      else is(got.at(-1), saved, number);
+    }
+    is(got.length, typed.length, "saves");
+  });
+  await step("Organizer sign-up: mobile and wallet numbers do the same", async () => {
+    const got = [];
+    const p = await open({ query: J, answer: q => q.name === "apply_as_organizer" ? (got.push([q.args.p_phone, q.args.p_payout.number].join(" | ")), { data: null, error: null }) : undefined });
+    const photo = { name: "id.png", mimeType: "image/png", buffer: Buffer.from("x") };
+    for (const number of typed) {
+      await p.goto(`${base}/organizer-signup.html${J}`); await settle(p);
+      await p.locator("#org").fill("Test Trails");
+      for (const bad of wrong) { await p.locator("#phone").fill(bad); await p.locator('#s1 button[type="submit"]').click(); is(await p.locator("#s1").isVisible(), true, `still on step 1 after ${bad}`); }
+      await p.locator("#phone").fill(number); await p.locator('#s1 button[type="submit"]').click();
+      await p.locator("#idtype").selectOption({ index: 1 }); await p.locator("#idfront").setInputFiles(photo); await p.locator("#selfie").setInputFiles(photo);
+      await p.locator('#s2 button[type="submit"]').click(); await p.locator("#skip3").click();
+      for (const bad of wrong) { await p.locator("#wnum").fill(bad); await p.locator('#s4 button[type="submit"]').click(); is(await p.locator("#s4").isVisible(), true, `still on step 4 after ${bad}`); }
+      await p.locator("#wnum").fill(number); await p.locator('#s4 button[type="submit"]').click();
+      await p.locator("#s5").waitFor();
+      is(got.at(-1), `${saved} | ${saved}`, number);
+    }
+  });
+  await step("Reserve sends the profile's number as the wallet number, however it was stored", async () => {
+    for (const phone of [saved, "0917 123 4567"]) {
+      let sent;
+      const p = await open({ query: J, answer: q => q.name === "book_trip" ? (sent = q.args.p_wallet_number, { data: { ref: "TP-LOCAL" }, error: null })
+        : q.table === "profiles" ? { data: { id: "10000000-0000-0000-0000-000000000003", name: "Test Joiner", phone, role: "joiner" }, error: null } : undefined });
+      await p.evaluate(() => sessionStorage.setItem("trailpeak.pending", JSON.stringify({ tripId: "receipt-test", date: "2099-01-01", size: 1, pickup: 0 })));
+      await p.goto(`${base}/reserve.html${J}`); await settle(p);
+      await p.locator("#rv-en").fill("Rosa Cruz"); await p.locator("#rv-em").fill("9181234567");
+      await p.locator("#agree").check(); await p.locator("#pay-btn").click(); await p.locator("#done").waitFor();
+      is(sent, saved, `stored as ${phone}`);
+    }
+  });
+
+  // ---- The trip page's Reserve button
+  await step("Trip: a tap on Reserve isn't lost when the page's data arrives just after it", async () => {
+    const p = await open({ query: J });
+    await p.evaluate(() => localStorage.setItem("trailpeak.bookings", "[]"));   // an old copy, so the refresh finds changes
+    let release; const held = new Promise(ok => { release = ok; });
+    await p.route("**/test-api", async r => { if (/"table":"reviews"/.test(r.request().postData() || "")) await held; await r.continue().catch(() => {}); });
+    await p.route("**/reserve.html", async r => { await new Promise(ok => setTimeout(ok, 1000)); await r.continue().catch(() => {}); });   // slow signal
+    await p.goto(`${base}/trip.html${J}#receipt-test`);
+    await p.locator("#reserve").click({ noWaitAfter: true }); release();
+    await p.waitForURL(/reserve\.html/, { timeout: 5000 });
+  });
+  await step("Trip: Reserve shows only once it works", async () => {
+    const p = await open({ query: J });
+    await p.route("**/trips.js", async r => { await new Promise(ok => setTimeout(ok, 1500)); await r.continue(); });   // slow signal
+    await p.goto(`${base}/trip.html${J}#receipt-test`, { waitUntil: "commit" });
+    await p.locator("#book").waitFor({ state: "attached" }); await p.waitForTimeout(300);
+    is(await p.locator("#reserve").isVisible(), false, "Reserve visible before the page is ready");
+    await p.locator("#reserve").waitFor();
+  });
+  await step("Phone: the bottom Reserve bar goes to the booking panel and keeps the trip", async () => {
+    const p = await open({ query: J, width: 375 });
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    for (const [link, target] of [[".mobile-bar a", "book"], ['#dp-note a[href="#how-booking-works"]', "how-booking-works"]]) {
+      await p.locator(link).click(); await settle(p);
+      is(await p.locator("h1").innerText(), "Local receipt test hike", `page after ${link}`);
+      is(new URL(p.url()).hash, "#receipt-test", "address");
+      const y = (await p.locator("#" + target).boundingBox()).y;
+      if (y < 64 || y > 400) throw new Error(`${target} is at ${Math.round(y)}px, not just under the header`);
+    }
+    await p.locator(".mobile-bar a").click(); await p.locator("#reserve").click(); await p.waitForURL(/reserve\.html/);
+  });
+  for (const [url, title] of [[`trip.html${J}#receipt-test`, "Local receipt test hike"], [`org.html${J}#local-trail-test`, "Local Trail Test"]]) {
+    await step(`Skip to content keeps ${url.split("?")[0]} on the same page`, async () => {
+      await joiner.goto(`${base}/faq.html${J}`); await joiner.goto(`${base}/${url}`); await settle(joiner);
+      await joiner.locator(".skip").focus(); await joiner.keyboard.press("Enter"); await settle(joiner);
+      is(await joiner.locator("h1").innerText(), title, "heading"); is(await focused(joiner), "main", "focus");
+    });
+  }
 } catch (e) { fail++; console.error("FAIL", e.message.split("\n")[0]); }
 finally { await browser?.close(); server.kill(); }
 console.log(`\n${pass} passed, ${fail} failed`);

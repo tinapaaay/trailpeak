@@ -194,9 +194,6 @@ function show(id) {
   steps.forEach(s => $(s).hidden = s !== id);
   const h = $(id).querySelector("h1"); h.tabIndex = -1; h.focus();
 }
-const digits = v => v.replace(/\D/g, "");
-const validPhone = v => /^9\d{9}$/.test(digits(v));
-const prettyPhone = v => { const d = digits(v); return `+63 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`; };
 function fieldError(input, errId, bad) {
   input.setAttribute("aria-invalid", bad); $(errId).hidden = !bad;
   if (bad) input.focus();
@@ -333,10 +330,10 @@ function resendLink() {
 $("step-profile").addEventListener("submit", e => {
   e.preventDefault();
   const first = $("first").value.trim(), last = $("last").value.trim();
-  const phone = $("profile-phone-row").hidden ? contact : ($("pphone").value ? prettyPhone($("pphone").value) : "");
+  const phone = $("profile-phone-row").hidden ? contact : phMobile($("pphone").value) || "";   // 917…, 0917… or +63 917…
   let msg = "", bad = null;
   if (!first || !last) { msg = "Enter your first and last name."; bad = first ? $("last") : $("first"); }
-  else if (!$("profile-phone-row").hidden && !validPhone($("pphone").value)) { msg = "Enter a 10-digit mobile number that starts with 9."; bad = $("pphone"); }
+  else if (!$("profile-phone-row").hidden && !phone) { msg = "Enter a 10-digit mobile number that starts with 9."; bad = $("pphone"); }
   else if (!$("agree").checked) { msg = "Tick the box to agree to the Terms and Privacy Notice."; bad = $("agree"); }
   $("profile-err").hidden = !msg; $("profile-err-text").textContent = msg;
   // Mark and focus the field to fix, so keyboard and screen reader users land on it (TP-019).

@@ -143,6 +143,7 @@
 .policy { background: var(--color-card); border-radius: var(--rounded-lg); padding: var(--space-lg); display: grid; gap: var(--space-sm); max-width: 68ch; }
 .policy li { margin-left: var(--space-md); }
 #cancellation-policy { scroll-margin-top: 120px; }
+#main, #book, #how-booking-works { scroll-margin-top: 88px; } /* stop below the sticky header */
 .help-steps { display: grid; gap: var(--space-sm); padding-left: var(--space-md); }
 
 .org-card { display: grid; grid-template-columns: auto 1fr; gap: var(--space-md); align-items: center; }
@@ -396,7 +397,7 @@
         <div class="now"><dt>DP to reserve</dt><dd id="b-now"></dd></div>
       </dl>
       <p class="sr" id="announce" aria-live="polite"></p>
-      <a class="btn btn-on-dark label-caps" href="#" id="reserve">Reserve</a>
+      <a class="btn btn-on-dark label-caps" href="reserve.html" id="reserve" hidden>Reserve</a>
       <p class="fine" id="dp-note"></p>
       <p class="fine" id="reserve-note" aria-live="polite"></p>
     </aside>
@@ -421,6 +422,7 @@
 <script>
 // Which trip: from the link (trip.html#mt-pulag-akiki), else the first one.
 const $ = id => document.getElementById(id);
+keepHashOnSectionLinks();
 if (TP.firstSync) { document.getElementById("main").innerHTML = '<p class="loading-note" role="status">Loading trip…</p>'; TP.waitForData(); }
 // A link to a trip that isn't listed (e.g. an old sample trip) says so instead of showing another trip (#89).
 const T = tripById(location.hash.slice(1));
@@ -611,6 +613,7 @@ function update() {
   $("b-now").textContent = size > 1 ? `${peso(DP)} × ${size} = ${peso(DP * size)}` : peso(DP);
   $("m-now").textContent = peso(DP * size);
   $("m-date").textContent = `to reserve · ${nice(picked)}`;
+  $("reserve").hidden = false;   // only now does a tap do something
   // Draft or archived (TP-053): only its organizer, or a joiner already booked on it, gets here.
   if (!isListed(T)) {
     $("reserve").setAttribute("aria-disabled", "true");
@@ -632,6 +635,9 @@ onPress("plus", () => { size++; update(); announce(); });
 $("reserve").addEventListener("click", e => {
   e.preventDefault();
   if (!isListed(T)) { $("reserve-note").focus?.(); return; }
+  // Leaving for the next page: a background refresh that finishes now must not reload this one,
+  // because that reload would cancel the move to reserve.html and the tap would be lost.
+  TP.dirty = true;
   const user = getUser();
   setPending({ tripId: T.id, date: picked, size, pickup: $("pickup").selectedIndex });
   if (!user) { rememberNext("reserve.html"); location.href = "signin.html"; return; }
