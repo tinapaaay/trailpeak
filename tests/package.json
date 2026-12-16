@@ -7,7 +7,7 @@
     "e2e:dashboard": "node e2e/dashboard.e2e.mjs",
     "e2e:security": "node e2e/xss.e2e.mjs",
     "e2e:a11y": "node e2e/a11y.e2e.mjs",
-    "e2e:flows": "node e2e/flows.e2e.mjs",
+    "e2e:flows": "node e2e/flows.e2e.mjs && node e2e/states.e2e.mjs",
     "snapshot": "node snapshot.mjs",
     "migration:new": "node new-migration.mjs"
   },

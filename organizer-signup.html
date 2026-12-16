@@ -175,8 +175,8 @@
 
       <!-- Step 4: payout -->
       <form class="panel" id="s4" hidden novalidate aria-labelledby="h4">
-        <h2 id="h4">Where we send your DPs</h2>
-        <p class="lead">When a joiner reserves, TrailPeak deducts its commission and sends the rest of the DP here. The account name must match the name on your ID.</p>
+        <h2 id="h4">Where joiners send your DPs</h2>
+        <p class="lead">Joiners pay the DP straight to you by GCash or Maya. TrailPeak doesn't hold the money, and takes no commission during the pilot. The account name must match the name on your ID.</p>
         <div class="choices" role="radiogroup" aria-label="Payout account">
           <label class="choice"><input type="radio" name="wallet" value="GCash" checked><strong>GCash</strong><span>Sent to your GCash number</span></label>
           <label class="choice"><input type="radio" name="wallet" value="Maya"><strong>Maya</strong><span>Sent to your Maya number</span></label>
@@ -203,7 +203,7 @@
       <ul>
         <li><strong>ID:</strong> joiners pay DPs before meeting you, so we confirm who you are. It doesn't show guide experience, permits, gear or emergency plans.</li>
         <li><strong>Business documents:</strong> optional, and a separate check from your ID.</li>
-        <li><strong>Payout account:</strong> your DPs go straight to you, minus TrailPeak's commission.</li>
+        <li><strong>Payout account:</strong> joiners send DPs straight to you. TrailPeak takes no commission during the pilot.</li>
       </ul>
       <p class="meta">We keep the check results, not your ID photos (Data Privacy Act).</p>
     </aside>
@@ -342,7 +342,7 @@ function showApplied() {
     (data.business === "review"
       ? row("wait", "clock", "Business documents in review", "Checked together with your application.")
       : row("off", "x", "Business documents not added", "Add them anytime for the Business verified badge.")) +
-    row("ok", "tick", `${data.payout.wallet} payout saved`, `DPs will go to ${data.payout.number}, minus TrailPeak's commission.`);
+    row("ok", "tick", `${data.payout.wallet} number saved`, `${data.payout.number}. Joiners send DPs straight to you; TrailPeak takes no commission during the pilot.`);
   $("actions5").innerHTML = '<a class="btn btn-primary label-caps" href="index.html">Browse trips</a>';
   go(5);
 }

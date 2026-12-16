@@ -228,6 +228,8 @@ function todayIso() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 const isPastDate = iso => iso < todayIso();
+// Adds the year to a date label only when it isn't this year: "Jan 9", but "Nov 7, 2026" next year.
+const yearIfOther = iso => iso.slice(0, 4) === todayIso().slice(0, 4) ? {} : { year: "numeric" };
 
 // DP status of a live booking (TP-011), the same words on My trips, the confirmation page and
 // the dashboard: held (DP pending, slots held until a deadline), sent (joiner entered the
