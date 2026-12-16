@@ -362,6 +362,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 
 /* Prototype notice on account pages */
 .proto-note { display: flex; gap: var(--space-xs); align-items: flex-start; font-size: 15px; line-height: 1.5; color: var(--color-secondary); background: var(--color-card); border-radius: var(--rounded-md); padding: var(--space-sm) var(--space-md); }
+.proto-note > svg { flex: none; margin-top: 2px; } /* long text would squeeze the icon to a dot on phones */
 
 /* Organizer sign-up progress: four 4px segments, done and current in primary. Shared by
    organizer-signup.html and the organizer version of signin.html. */

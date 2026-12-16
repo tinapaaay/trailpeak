@@ -61,7 +61,7 @@
         <div class="field">
           <label class="field-label" for="size">Joiners</label>
           <select id="size">
-            <option value="1">1 joiner</option><option value="2">2 joiners</option><option value="3">3 joiners</option><option value="4">4 joiners</option><option value="5">5 joiners</option><option value="6">6 joiners</option><option value="7">7 joiners</option><option value="8">8 joiners</option><option value="10">10 joiners</option>
+            <option value="1">1 joiner</option><option value="2">2 joiners</option><option value="3">3 joiners</option><option value="4">4 joiners</option><option value="5">5 joiners</option><option value="6">6 joiners</option><option value="7">7 joiners</option><option value="8">8 joiners</option><option value="9">9 joiners</option><option value="10">10 joiners</option>
           </select>
         </div>
         <div class="field">
@@ -78,7 +78,7 @@
   <section class="results">
     <div class="wrap">
       <div class="results-head">
-        <h2 id="results-title">Upcoming trips</h2>
+        <h2 id="results-title" tabindex="-1">Upcoming trips</h2>
         <p class="data" id="count" aria-live="polite"></p>
         <button type="button" class="btn btn-secondary label-caps" id="show-all" hidden>Show all trips</button>
       </div>
@@ -178,7 +178,7 @@ function render() {
   matches.sort((a, b) => a[1][0].localeCompare(b[1][0]));
   document.getElementById("results-title").textContent = kind ? kinds[kind] : "Upcoming trips";
   document.getElementById("show-all").hidden = !kind;
-  document.querySelectorAll(".nav a[data-kind]").forEach(a => a.toggleAttribute("aria-current", a.dataset.kind === kind));
+  document.querySelectorAll(".nav a[data-kind]").forEach(a => { if (a.dataset.kind === kind) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); });
   const upcoming = hasUpcoming(tours, iso(today));
   count.textContent = upcoming
     ? `${matches.length} ${matches.length === 1 ? "trip" : "trips"} · sorted by next meetup`
@@ -189,7 +189,13 @@ function render() {
       ? `<div class="empty"><p class="empty-title">No trips match yet</p><p>Try another date, a different pick-up point, or fewer joiners.</p><button class="btn btn-secondary label-caps" type="button" id="reset">Clear search</button></div>`
       : `<div class="empty"><p class="empty-title">New trip dates are on the way</p><p>No organizer has an upcoming date open right now. New dates show up here as soon as they're posted.</p><a class="btn btn-secondary label-caps" href="organize.html">Post a trip</a></div>`;
   const reset = document.getElementById("reset");
-  if (reset) reset.addEventListener("click", () => { document.getElementById("search").reset(); setLevel("all"); });
+  if (reset) reset.addEventListener("click", () => { document.getElementById("search").reset(); document.getElementById("when-date").hidden = true; showAllKinds(); setLevel("all"); });
+}
+// Back from Day hikes or Major climbs to every trip. The button that was pressed disappears, so
+// focus moves to the results title instead of being lost.
+function showAllKinds() {
+  history.replaceState(null, "", "index.html"); kind = ""; render();
+  document.getElementById("results-title").focus();
 }
 function setLevel(l) {
   level = l;
@@ -210,7 +216,7 @@ window.addEventListener("hashchange", () => {
   render();
   if (kind) document.querySelector(".results").scrollIntoView();
 });
-document.getElementById("show-all").addEventListener("click", () => { history.replaceState(null, "", "index.html"); kind = ""; render(); });
+document.getElementById("show-all").addEventListener("click", showAllKinds);
 render();
 if (kind) document.querySelector(".results").scrollIntoView();
 </script>

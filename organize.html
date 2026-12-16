@@ -453,10 +453,18 @@ document.addEventListener("click", e => {
     input.value = ""; input.focus(); update();
   }
   const rm = e.target.closest(".remove");
-  if (rm) { const rows = rm.closest(".rows"); if (rows.children.length > 1) rm.closest(".row").remove(); update(); }
+  if (rm) { const rows = rm.closest(".rows"); if (rows.children.length > 1) removeRow(rm.closest(".row"), rows); update(); }
 });
 
 // Repeating rows
+// Removing a row takes the focused button with it, so focus moves to the row that took its place.
+// The rest are renumbered, or the next row added would be a second "Date 2".
+function removeRow(row, rows) {
+  const at = [...rows.children].indexOf(row);
+  row.remove();
+  [...rows.children].forEach((r, i) => r.querySelectorAll("[aria-label]").forEach(el => el.setAttribute("aria-label", el.getAttribute("aria-label").replace(/\d+$/, i + 1))));
+  rows.children[Math.min(at, rows.children.length - 1)].querySelector(".remove").focus();
+}
 function addDate(date = "", slots = "") {
   const n = $("dates").children.length + 1;
   $("dates").insertAdjacentHTML("beforeend", `<div class="row"><input class="input data" type="date" min="${todayIso()}" value="${date}" aria-label="Date ${n}"><input class="input data" type="number" min="1" value="${slots}" aria-label="Open slots for date ${n}">${xBtn("date " + n)}</div>`);

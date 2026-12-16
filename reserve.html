@@ -149,7 +149,7 @@
       </form>
 
       <section class="done" id="done" hidden aria-labelledby="done-h">
-        <span class="ok-badge"><svg width="20" height="20" aria-hidden="true"><use href="#i-check"/></svg>DP paid</span>
+        <span class="ok-badge"><svg width="20" height="20" aria-hidden="true"><use href="#i-clock"/></svg>DP pending</span>
         <h1 id="done-h" style="font:700 32px/1.15 var(--font-display);letter-spacing:-0.02em">You're going to <span id="done-trip"></span></h1>
         <div><span class="label-caps" style="color:var(--color-secondary)">Booking number</span><p class="ref" id="ref"></p></div>
         <ul class="next" id="next"></ul>
@@ -183,7 +183,7 @@
 <script src="cards.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(iso.startsWith("2026") ? {} : { year: "numeric" }) });
+const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...yearIfOther(iso) });
 const digits = v => v.replace(/\D/g, "");
 const validPhone = v => /^9\d{9}$/.test(digits(v));
 const pretty = v => { const d = digits(v); return `+63 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`; };

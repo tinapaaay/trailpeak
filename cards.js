@@ -18,9 +18,7 @@ const peso = n => "₱" + n.toLocaleString();
 const initials = name => name.split(" ").filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join("");
 function niceDate(iso) {
   const d = new Date(iso + "T00:00");
-  const opts = { weekday: "short", month: "short", day: "numeric" };
-  if (d.getFullYear() !== 2026) opts.year = "numeric";
-  return d.toLocaleDateString("en-US", opts);
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...yearIfOther(iso) });
 }
 function badge(level) {
   const key = levels[level] ? level : "moderate", l = levels[key];
