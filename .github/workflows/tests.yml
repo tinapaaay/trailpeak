@@ -62,6 +62,7 @@ jobs:
       - run: npm run e2e:security --prefix tests
       - run: npm run e2e:flows --prefix tests
       - run: npm run e2e:a11y --prefix tests
+      - run: npm run e2e:offline --prefix tests
   design-lint:
     runs-on: ubuntu-latest
     steps:

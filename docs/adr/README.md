@@ -21,6 +21,7 @@ One short file per technical decision: the context, the options, why one won, an
 | [015](015-database-migrations.md) | Change the database through numbered migration files recorded in a ledger, applied in the SQL editor | Accepted |
 | [016](016-joiner-updates.md) | Joiner updates are a separate feed, written by the database, only for changes the joiner didn't make | Accepted |
 | [017](017-date-cancel-cancels-bookings.md) | Cancelling a date cancels its bookings and marks DPs for refund | Accepted |
+| [018](018-offline-joiner-list.md) | The installed app keeps the upcoming joiner list on the organizer's phone (localStorage, cleared on sign-out); the service worker saves files, never data | Accepted |
 
 Planned: map provider (parked).
 
