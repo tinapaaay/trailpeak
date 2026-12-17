@@ -17,16 +17,24 @@ const TP_CACHE_KEY = "trailpeak.cache.v1";
   }
   // No settings, or the Supabase library didn't load (blocked or offline): say so plainly
   // instead of showing pretend data. Pages still run, but see no trips and no account.
+  tpShowOffline();
+})();
+// Replaces the page's content with "can't connect". onlyIfLoading: leave pages alone that aren't
+// waiting for trips (the FAQ reads fine without a connection).
+function tpShowOffline(onlyIfLoading = false) {
   if (typeof document === "undefined") return;
   const show = () => {
     const main = document.querySelector("main") || document.body;
+    if (onlyIfLoading && !main.querySelector(".loading-note, [aria-busy='true']")) return;
     main.innerHTML = `<div class="wrap" role="alert" style="padding:var(--space-xxl) 0;max-width:560px;display:grid;gap:var(--space-md)">
       <h1 style="font:700 32px/1.15 var(--font-display)">TrailPeak can't connect right now</h1>
       <p class="lead">Check your internet connection, then reload. If it keeps happening, the site may be updating: try again in a few minutes.</p>
-      <p><a class="btn btn-primary label-caps" href="">Reload</a></p></div>`;
+      <p><button type="button" class="btn btn-primary label-caps" id="tp-reload">Reload</button></p></div>`;
+    // A button, not a link to "": that link drops the #trip-id, so a trip page reloaded as "not available".
+    document.getElementById("tp-reload")?.addEventListener("click", () => location.reload());
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show); else show();
-})();
+}
 
 // ---- Cache --------------------------------------------------------------------------
 function tpReadCache() { try { return JSON.parse(localStorage.getItem(TP_CACHE_KEY)) || {}; } catch { return {}; } }
@@ -116,7 +124,7 @@ TP.sync = async function ({ reload = true } = {}) {
     TP.db.rpc("all_reviews"),
     TP.db.from("app_settings").select("key, value"),   // rule numbers shared with the database (holds, details cut-off)
   ]);
-  if (e1 || e2) { console.warn("TrailPeak: couldn't load trips", e1 || e2); return; }
+  if (e1 || e2) { console.warn("TrailPeak: couldn't load trips", e1 || e2); if (TP.firstSync) tpShowOffline(true); return; }
   const dep = Object.fromEntries((deps || []).map(d => [d.trip_id + "|" + d.date, d]));
   tpWriteCache({ trips, slots: slots.map(s => ({ ...s, sample_booked: dep[s.trip_id + "|" + s.date]?.sample_booked || 0, capacity: dep[s.trip_id + "|" + s.date]?.capacity })),
     reviews: (reviews || []).map(r => ({ tripId: r.trip_id, name: r.display_name, date: r.created_at.slice(0, 10), stars: r.stars, text: r.body })),
@@ -611,5 +619,5 @@ if (TP.online) {
   // Refresh in the background after the page has drawn.
   // Start right away. Waiting for the page's "load" event meant waiting for every photo first
   // (about 1 MB), so trips arrived seconds late and the page then reloaded.
-  TP.sync().catch(e => console.warn("TrailPeak sync failed", e));
+  TP.sync().catch(e => { console.warn("TrailPeak sync failed", e); if (TP.firstSync) tpShowOffline(true); });
 }

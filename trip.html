@@ -57,7 +57,7 @@
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-sm); }
 .cal-head p { font: 700 20px/1.3 var(--font-display); }
 .cal-nav { display: flex; gap: var(--space-xs); }
-.cal-nav .icon-btn:disabled { color: var(--color-border); cursor: not-allowed; }
+.cal-nav .icon-btn[aria-disabled="true"] { color: var(--color-border); cursor: not-allowed; }
 .cal { display: grid; grid-template-columns: repeat(7, 44px); gap: var(--space-xs); }
 .cal .dow { text-align: center; color: var(--color-secondary); padding-bottom: var(--space-xs); }
 .day {
@@ -146,6 +146,7 @@
 .policy { background: var(--color-card); border-radius: var(--rounded-lg); padding: var(--space-lg); display: grid; gap: var(--space-sm); max-width: 68ch; }
 .policy li { margin-left: var(--space-md); }
 #cancellation-policy { scroll-margin-top: 120px; }
+#main, #book, #how-booking-works { scroll-margin-top: 88px; } /* stop below the sticky header */
 .help-steps { display: grid; gap: var(--space-sm); padding-left: var(--space-md); }
 
 .org-card { display: grid; grid-template-columns: auto 1fr; gap: var(--space-md); align-items: center; }
@@ -175,7 +176,7 @@
 }
 .stepper { display: flex; align-items: center; justify-content: space-between; background: var(--color-surface); color: var(--color-on-surface); border-radius: var(--rounded-md); padding: var(--space-xs); }
 .stepper button { width: 44px; height: 44px; border: 0; border-radius: var(--rounded-sm); background: var(--color-neutral); color: var(--color-primary); font: 700 20px/1 var(--font-label); cursor: pointer; }
-.stepper button:disabled { background: var(--color-border); color: var(--color-secondary); cursor: not-allowed; }
+.stepper button[aria-disabled="true"] { background: var(--color-border); color: var(--color-secondary); cursor: not-allowed; }
 .stepper output { font: 700 16px/1 var(--font-label); font-feature-settings: "tnum" 1; }
 .breakdown { display: grid; gap: var(--space-xs); padding-top: var(--space-md); border-top: 1px solid var(--color-secondary); font-size: 15px; }
 .breakdown div { display: flex; justify-content: space-between; gap: var(--space-md); }
@@ -399,14 +400,15 @@
         <div class="now"><dt>DP to reserve</dt><dd id="b-now"></dd></div>
       </dl>
       <p class="sr" id="announce" aria-live="polite"></p>
-      <a class="btn btn-on-dark label-caps" href="#" id="reserve">Reserve</a>
+      <a class="btn btn-on-dark label-caps" href="reserve.html" id="reserve" hidden>Reserve</a>
       <p class="fine" id="dp-note"></p>
       <p class="fine" id="reserve-note" aria-live="polite"></p>
     </aside>
   </div>
 </main>
 
-<div class="mobile-bar on-dark">
+<!-- Hidden until a trip with upcoming dates is drawn, so Reserve never shows with nothing to reserve. -->
+<div class="mobile-bar on-dark" hidden>
   <p class="price"><span id="m-now"></span> <small id="m-date"></small></p>
   <a class="btn btn-on-dark label-caps" href="#book">Reserve</a>
 </div>
@@ -423,6 +425,7 @@
 <script>
 // Which trip: from the link (trip.html#mt-pulag-akiki), else the first one.
 const $ = id => document.getElementById(id);
+keepHashOnSectionLinks();
 if (TP.firstSync) { document.getElementById("main").innerHTML = '<p class="loading-note" role="status">Loading trip…</p>'; TP.waitForData(); }
 // A link to a trip that isn't listed (e.g. an old sample trip) says so instead of showing another trip (#89).
 const T = tripById(location.hash.slice(1));
@@ -445,7 +448,7 @@ const months = [...new Set(dates.map(d => d.slice(0, 7)))];
 let month = (picked || todayIso()).slice(0, 7);
 
 const peso = n => "₱" + n.toLocaleString();
-const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(iso.startsWith("2026") ? {} : { year: "numeric" }) });
+const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...yearIfOther(iso) });
 const esc = escapeHtml;
 const shapes = { easy: ["blaze-circle", 1], moderate: ["", 1], hard: ["blaze-diamond", 1], expert: ["blaze-diamond", 2] };
 const labels = { easy: "Easy", moderate: "Moderate", hard: "Hard", expert: "Expert" };
@@ -524,12 +527,17 @@ function renderStatic() {
   $("dp-note").innerHTML = `You send the DP directly to ${esc(T.org)} by GCash or Maya. <a href="#how-booking-works">How booking works</a> · <a href="faq.html">FAQ</a>`;
 }
 
+// A button at its limit (last month, no more slots) is switched off with aria-disabled, not disabled:
+// the browser drops keyboard focus from a button that becomes disabled while you're pressing it.
+const setOff = (btn, off) => btn.setAttribute("aria-disabled", off);
+const onPress = (id, fn) => $(id).addEventListener("click", () => { if ($(id).getAttribute("aria-disabled") !== "true") fn(); });
+
 function buildCalendar() {
   const [y, m] = month.split("-").map(Number);
   const first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
   $("cal-month").textContent = first.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const i = months.indexOf(month);
-  $("prev-month").disabled = i <= 0; $("next-month").disabled = i >= months.length - 1;
+  setOff($("prev-month"), i <= 0); setOff($("next-month"), i >= months.length - 1);
   let html = ["S", "M", "T", "W", "T", "F", "S"].map(d => `<span class="dow label-caps" aria-hidden="true">${d}</span>`).join("");
   html += "<span></span>".repeat(first.getDay());
   for (let d = 1; d <= days; d++) {
@@ -567,7 +575,7 @@ async function renderGoing() {
   }
   const listed = list.filter(j => j.listed || j.you), hidden = list.filter(j => !j.listed && !j.you).length;
   $("going").innerHTML = summary + `<ul class="going">${listed.map(j =>
-    `<li${j.you ? ' class="you"' : ""}><span class="org-avatar label-caps" aria-hidden="true">${esc(j.name.split(" ").map(w => w[0]).join("").slice(0, 2))}</span><span>${esc(j.name)}${j.you ? " (you)" : ""}<span class="meta"> · ${j.size === 1 ? "solo" : `group of ${j.size}`}</span></span></li>`).join("")}</ul>`
+    `<li${j.you ? ' class="you"' : ""}><span class="org-avatar label-caps" aria-hidden="true">${esc(j.name.split(" ").map(w => w[0]).join("").slice(0, 2))}</span><span>${esc(j.name)}${j.you && j.name !== "You" ? " (you)" : ""}<span class="meta"> · ${j.size === 1 ? "solo" : `group of ${j.size}`}</span></span></li>`).join("")}</ul>`
     + (hidden ? `<p class="meta">and ${hidden} ${hidden === 1 ? "booking" : "bookings"} not listed</p>` : "")
     + `<p class="meta">Only first names and last initials of joiners who chose to be listed. Mobile numbers go to the organizer only.</p>`;
 }
@@ -580,7 +588,6 @@ function noDates() {
   $("book").querySelectorAll(".book-row, .breakdown, #reserve, #dp-note").forEach(el => { el.hidden = true; });
   $("reserve-note").textContent = T.status === "archived" ? "This trip is archived and no longer takes bookings."
     : "No upcoming dates to reserve. Tap Ask the organizer on this page to ask about the next one.";
-  document.querySelector(".mobile-bar").hidden = true;
 }
 
 function update() {
@@ -600,8 +607,8 @@ function update() {
   $("head-slots").textContent = `${slots} · ${nice(picked)}`;
   $("book-date").textContent = `${nice(picked)} · ${MEET}`;
   $("size").textContent = size;
-  $("minus").disabled = size <= 1;
-  $("plus").disabled = size >= left;
+  setOff($("minus"), size <= 1);
+  setOff($("plus"), size >= left);
   $("size-note").textContent = `${left} ${left === 1 ? "slot" : "slots"} left on this date`;
   $("b-fee").textContent = `${peso(FEE)} × ${size}`;
   $("b-balance").textContent = peso((FEE - DP) * size);
@@ -609,6 +616,7 @@ function update() {
   $("b-now").textContent = size > 1 ? `${peso(DP)} × ${size} = ${peso(DP * size)}` : peso(DP);
   $("m-now").textContent = peso(DP * size);
   $("m-date").textContent = `to reserve · ${nice(picked)}`;
+  $("reserve").hidden = false;   // only now does a tap do something
   // Draft or archived (TP-053): only its organizer, or a joiner already booked on it, gets here.
   if (!isListed(T)) {
     $("reserve").setAttribute("aria-disabled", "true");
@@ -619,17 +627,20 @@ function update() {
   renderGoing();
 }
 
-$("prev-month").addEventListener("click", () => { month = months[months.indexOf(month) - 1]; buildCalendar(); });
-$("next-month").addEventListener("click", () => { month = months[months.indexOf(month) + 1]; buildCalendar(); });
+onPress("prev-month", () => { month = months[months.indexOf(month) - 1]; buildCalendar(); });
+onPress("next-month", () => { month = months[months.indexOf(month) + 1]; buildCalendar(); });
 // Tell screen-reader users the new total when the joiner count changes.
 const announce = () => { $("announce").textContent = `${size} ${size === 1 ? "joiner" : "joiners"}. Pay ${peso(DP * size)} now, ${peso((FEE - DP) * size)} on meetup day.`; };
-$("minus").addEventListener("click", () => { size--; update(); announce(); });
-$("plus").addEventListener("click", () => { size++; update(); announce(); });
+onPress("minus", () => { size--; update(); announce(); });
+onPress("plus", () => { size++; update(); announce(); });
 
 // Reserve: sign in first. Payment itself isn't built in this prototype.
 $("reserve").addEventListener("click", e => {
   e.preventDefault();
   if (!isListed(T)) { $("reserve-note").focus?.(); return; }
+  // Leaving for the next page: a background refresh that finishes now must not reload this one,
+  // because that reload would cancel the move to reserve.html and the tap would be lost.
+  TP.dirty = true;
   const user = getUser();
   setPending({ tripId: T.id, date: picked, size, pickup: $("pickup").selectedIndex });
   if (!user) { rememberNext("reserve.html"); location.href = "signin.html"; return; }
@@ -643,7 +654,8 @@ document.addEventListener("click", e => {
   panel.hidden = !open; $("ask").setAttribute("aria-expanded", open);
   if (open) {
     const pick = $("pickup").value.split(" · ")[0];
-    $("ask-msg").value = `Hi ${T.org}! I'm interested in ${T.title} on ${nice(picked)} for ${size} ${size === 1 ? "joiner" : "joiners"}, pick-up at ${pick}. Is the slot still open? Thank you!`;
+    // With no upcoming date there's nothing picked yet: ask about the next one.
+    $("ask-msg").value = !picked ? `Hi ${T.org}! I'm interested in ${T.title}. When is your next date? Thank you!` : `Hi ${T.org}! I'm interested in ${T.title} on ${nice(picked)} for ${size} ${size === 1 ? "joiner" : "joiners"}, pick-up at ${pick}. Is the slot still open? Thank you!`;
     $("ask-msg").focus();
   }
 });
@@ -660,7 +672,7 @@ document.addEventListener("click", e => {
 window.addEventListener("hashchange", () => location.reload());
 
 renderStatic();
-if (picked) { buildCalendar(); update(); } else noDates();
+if (picked) { buildCalendar(); update(); document.querySelector(".mobile-bar").hidden = false; } else noDates();
 // The hash still identifies the trip; the query selects the section to read.
 if (new URLSearchParams(location.search).get("section") === "cancellation-policy") {
   // On a reload the browser would put back the old scroll position after this runs, measured

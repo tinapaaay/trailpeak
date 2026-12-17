@@ -133,6 +133,21 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// On pages whose address says what to show (trip.html#<trip>, org.html#<organizer>), a link to a
+// section like "#book" would replace that and open a trip called "book". These links scroll and
+// move focus to the section instead, and leave the address alone.
+function keepHashOnSectionLinks() {
+  document.addEventListener("click", e => {
+    const link = e.target.closest?.('a[href^="#"]');
+    const section = link && document.getElementById(link.getAttribute("href").slice(1));
+    if (!section) return;
+    e.preventDefault();
+    if (!section.hasAttribute("tabindex")) section.tabIndex = -1;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+  });
+}
+
 // Header: "Sign in" when signed out, an initials menu when signed in.
 function renderAccount() {
   if (typeof document === "undefined" || !document.querySelector) return;
@@ -231,6 +246,8 @@ function todayIso() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 const isPastDate = iso => iso < todayIso();
+// Adds the year to a date label only when it isn't this year: "Jan 9", but "Nov 7, 2026" next year.
+const yearIfOther = iso => iso.slice(0, 4) === todayIso().slice(0, 4) ? {} : { year: "numeric" };
 
 // DP status of a live booking (TP-011), the same words on My trips, the confirmation page and
 // the dashboard: held (DP pending, slots held until a deadline), sent (joiner entered the

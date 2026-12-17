@@ -152,7 +152,7 @@
       </form>
 
       <section class="done" id="done" hidden aria-labelledby="done-h">
-        <span class="ok-badge"><svg width="20" height="20" aria-hidden="true"><use href="#i-check"/></svg>DP paid</span>
+        <span class="ok-badge"><svg width="20" height="20" aria-hidden="true"><use href="#i-clock"/></svg>DP pending</span>
         <h1 id="done-h" style="font:700 32px/1.15 var(--font-display);letter-spacing:-0.02em">You're going to <span id="done-trip"></span></h1>
         <div><span class="label-caps" style="color:var(--color-secondary)">Booking number</span><p class="ref" id="ref"></p></div>
         <ul class="next" id="next"></ul>
@@ -186,10 +186,7 @@
 <script src="cards.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(iso.startsWith("2026") ? {} : { year: "numeric" }) });
-const digits = v => v.replace(/\D/g, "");
-const validPhone = v => /^9\d{9}$/.test(digits(v));
-const pretty = v => { const d = digits(v); return `+63 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`; };
+const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...yearIfOther(iso) });
 
 // "Ana Reyes" → "Ana R.": the only name other joiners ever see.
 const shortName = n => { const [f, ...r] = n.trim().split(/\s+/); return r.length ? `${f} ${r.at(-1)[0]}.` : f; };
@@ -215,7 +212,7 @@ function start() {
   $("sum-h").textContent = T.title;
   $("sum-place").textContent = `${T.place} · by ${T.org}`;
   $("agree-text").innerHTML = `I agree to this trip's <a href="trip.html?section=cancellation-policy#${encodeURIComponent(T.id)}">cancellation policy</a>: if I cancel less than 7 days before, or don't show up, the DP isn't refunded.`;
-  if (user.phone) $("wnum").value = digits(user.phone).slice(2);
+  if (user.phone) $("wnum").value = jdLocal(user.phone);
   // Tell joiners the hold rule before they book (TP-011), from the same settings the server uses.
   TP.holdSettings().then(h => {
     if (!h.dp_hold_hours) return;
@@ -329,7 +326,7 @@ function start() {
     // after a dropped connection returns the same booking instead of a second one (TP-013).
     if (!p.requestId && crypto.randomUUID) { p.requestId = crypto.randomUUID(); setPending(p); }
     TP.book({ tripId: T.id, date: p.date, size, pickup: pick.place, pickupTime: pick.time, wallet, requestId: p.requestId,
-      walletNumber: pretty($("wnum").value), listed: $("listme").checked, companions: jd.companions, emergency: jd.emergency, booker: jd.booker })
+      walletNumber: jdPhone($("wnum").value), listed: $("listme").checked, companions: jd.companions, emergency: jd.emergency, booker: jd.booker })
       .then(b => {
         setPending(null); showDone(b); TP.track("reserved", { ref: b.ref });
         // "Save to my profile for next time": only after the booking succeeded. Not saving is harmless.

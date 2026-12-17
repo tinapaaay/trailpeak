@@ -143,7 +143,7 @@ textarea.input { width: 100%; resize: vertical; }
 <script src="cards.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(iso.startsWith("2026") ? {} : { year: "numeric" }) });
+const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...yearIfOther(iso) });
 const esc = escapeHtml;
 const today = new Date(); today.setHours(0, 0, 0, 0);
 const daysUntil = iso => Math.round((new Date(iso + "T00:00") - today) / 864e5);
@@ -382,7 +382,8 @@ document.addEventListener("submit", async e => {
   try { await TP.sendDpReference(ref, v); delete open[ref]; open[ref] = "done"; render(); focusCard(ref); $("live").textContent = "DP reference saved. Your slots stay held while the organizer checks it."; }
   catch (err) { btn.disabled = false; btn.textContent = "I've sent the DP"; input.setAttribute("aria-invalid", "true"); alertPanel(err.message, f); input.focus(); }
 });
-function alertPanel(msg, panel = document.querySelector(".inline")) {
+// Always pass the panel: several bookings can have one open, and the error belongs to just one.
+function alertPanel(msg, panel) {
   if (!panel) return;
   let p = panel.querySelector(".srv-err");
   if (!p) { p = document.createElement("p"); p.className = "note srv-err"; p.setAttribute("role", "alert"); p.style.color = "var(--color-error)"; panel.append(p); }
@@ -403,7 +404,7 @@ document.addEventListener("click", e => {
   if (d.cancelYes) {
     t.disabled = true;
     TP.cancel(d.cancelYes).then(() => { delete open[d.cancelYes]; render(); focusCard(d.cancelYes); $("live").textContent = "Booking cancelled."; })
-      .catch(err => { t.disabled = false; $("live").textContent = err.message; alertPanel(err.message); });
+      .catch(err => { t.disabled = false; alertPanel(err.message, t.closest(".inline")); });
   }
 });
 // Save joiner details (names, ages, emergency contact).
@@ -440,7 +441,7 @@ document.addEventListener("submit", e => {
   e.preventDefault();
   const ref = f.dataset.moveForm, to = document.getElementById("mv-" + ref).value;
   TP.move(ref, to).then(() => { delete open[ref]; render(); focusCard(ref); $("live").textContent = `Booking moved to ${nice(to)}.`; })
-    .catch(err => { $("live").textContent = err.message; alertPanel(err.message); });
+    .catch(err => alertPanel(err.message, f));
 });
 </script>
 </body>

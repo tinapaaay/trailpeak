@@ -1,0 +1,281 @@
+// The moments the other browser tests skip: no dates yet, a connection that fails, the server saying
+// no, and using the pages with a keyboard only. Runs on the local fake database (tests/preview.mjs).
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const port = 8100 + Math.floor(Math.random() * 800), base = `http://127.0.0.1:${port}`, J = "?testRole=joiner";
+let pass = 0, fail = 0;
+const step = async (name, fn) => {
+  try { await fn(); pass++; console.log("ok  ", name); }
+  catch (e) { fail++; console.error("FAIL", name, "\n     ", e.message.split("\n")[0]); }
+};
+const is = (got, want, what) => { if (got !== want) throw new Error(`${what}: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`); };
+const has = (text, re, what) => { if (!re.test(text)) throw new Error(`${what}: ${JSON.stringify(text.slice(0, 200))}`); };
+
+const server = spawn(process.execPath, [path.join(here, "..", "preview.mjs")], { env: { ...process.env, PREVIEW_PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
+await new Promise((ok, no) => {
+  const t = setTimeout(() => no(new Error("Fake database didn't start")), 60000);
+  server.stdout.on("data", d => { if (String(d).includes("Synthetic preview")) { clearTimeout(t); ok(); } });
+});
+
+let browser;
+try {
+  browser = await chromium.launch();
+  // answer(request) returns a made-up reply for that call, or undefined to use the fake database.
+  const open = async ({ query = "", answer = null, width = 1280, warm = true } = {}) => {
+    // No service worker here: it fetches files itself, so page.route() below couldn't slow or change
+    // them (TP-064). offline.e2e.mjs tests the service worker.
+    const page = await (await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" })).newPage();
+    page.setDefaultTimeout(10000);
+    if (answer) await page.route("**/test-api", async r => {
+      const made = answer(JSON.parse(r.request().postData() || "{}"));
+      if (made) await r.fulfill({ json: made }); else await r.continue();
+    });
+    if (warm) {
+      await page.goto(`${base}/index.html${query}`);
+      await page.waitForFunction(() => { try { return !!JSON.parse(localStorage.getItem("trailpeak.cache.v1"))?.trips; } catch { return false; } });
+      await page.waitForTimeout(1000);
+    }
+    return page;
+  };
+  const no = { data: null, error: { message: "The server said no." } };
+  const settle = p => p.waitForTimeout(1200);
+  const focused = (p, attr = "id") => p.evaluate(a => document.activeElement?.getAttribute(a), attr);
+
+  // ---- No dates, no trip, no connection
+  const noDates = await open({ query: J, width: 375, answer: q => q.name === "all_slots" ? { data: [], error: null } : undefined });
+  await step("Trip with no dates: Ask the organizer fills in a message", async () => {
+    await noDates.goto(`${base}/trip.html${J}#receipt-test`); await settle(noDates);
+    await noDates.locator("#ask").click();
+    const msg = await noDates.locator("#ask-msg").inputValue();
+    has(msg, /Local receipt test hike/, "message"); has(msg, /next date/, "message");
+    if (/undefined|Invalid/.test(msg)) throw new Error(msg);
+  });
+  await step("Trip that isn't available: no empty Reserve bar on a phone", async () => {
+    await noDates.goto(`${base}/faq.html${J}`); await noDates.goto(`${base}/trip.html${J}#not-a-trip`); await settle(noDates);
+    await noDates.getByRole("heading", { name: "This trip isn't available" }).waitFor();
+    is(await noDates.locator(".mobile-bar").isVisible(), false, "bar visible");
+  });
+  for (const url of [`index.html${J}`, `trip.html${J}#receipt-test`, `org.html${J}#local-trail-test`]) {
+    await step(`First visit with the database down: ${url.split("?")[0]} says so`, async () => {
+      const down = await open({ query: J, warm: false, answer: () => no });
+      await down.goto(`${base}/${url}`);
+      await down.getByRole("heading", { name: /can't connect/ }).waitFor({ timeout: 5000 });
+      await down.unroute("**/test-api");
+      await down.getByText("Reload", { exact: true }).click();
+      await down.getByText("Local receipt test hike").first().waitFor();
+    });
+  }
+  await step("The FAQ still reads normally with the database down", async () => {
+    const down = await open({ warm: false, answer: () => no });
+    await down.goto(`${base}/faq.html${J}`); await settle(down);
+    await down.getByRole("heading", { name: "Frequently asked questions" }).waitFor();
+  });
+
+  // ---- Search
+  const joiner = await open({ query: J, answer: q => ["move_booking", "cancel_booking"].includes(q.name) ? no : q.name === "book_trip" ? { data: { ref: "TP-LOCAL" }, error: null } : undefined });
+  await step("Search: the current section is marked for screen readers", async () => {
+    await joiner.goto(`${base}/index.html${J}#day`); await settle(joiner);
+    is(await joiner.locator('.nav a[data-kind="day"]').getAttribute("aria-current"), "true", "aria-current on Day hikes");
+    is(await joiner.locator('.nav a[data-kind="major"]').getAttribute("aria-current"), null, "aria-current on Major climbs");
+  });
+  await step("Search: 1 to 10 joiners, with no number missing", async () => {
+    is((await joiner.locator("#size option").evaluateAll(o => o.map(x => x.value))).join(), "1,2,3,4,5,6,7,8,9,10", "sizes");
+  });
+  await step("Search: Clear search clears everything and keeps focus", async () => {
+    await joiner.goto(`${base}/index.html${J}#major`); await joiner.reload(); await settle(joiner);
+    await joiner.locator("#when").selectOption("pick"); await joiner.locator("#when-date").fill("2098-01-01");
+    await joiner.locator("#reset").focus(); await joiner.keyboard.press("Enter");
+    is(await joiner.locator("#when-date").isVisible(), false, "date box visible");
+    is(await joiner.locator(".card").count(), 1, "trips shown");
+    is(await focused(joiner), "results-title", "focus");
+  });
+
+  // ---- Trip page with a keyboard
+  await step("Trip: focus stays on + and the month arrow at their limits", async () => {
+    await joiner.goto(`${base}/trip.html${J}#receipt-test`); await settle(joiner);
+    const press = async (id, times) => { await joiner.locator("#" + id).focus(); for (let i = 0; i < times; i++) await joiner.keyboard.press("Enter"); await joiner.waitForTimeout(100); is(await focused(joiner), id, "focus"); };
+    await press("plus", 6); is(await joiner.locator("#size").innerText(), "3", "joiners (3 slots left)");
+    await press("minus", 6); is(await joiner.locator("#size").innerText(), "1", "joiners");
+    await press("next-month", 3); is(await joiner.locator("#cal-month").innerText(), "April 2099", "month");
+    await press("prev-month", 3); is(await joiner.locator("#cal-month").innerText(), "January 2099", "month");
+    is(await joiner.locator("#prev-month").getAttribute("aria-disabled"), "true", "aria-disabled");
+  });
+  await step("Trip: your own booking reads \"You\" once", async () => {
+    const t = await joiner.locator("#going").innerText();
+    has(t, /You/, "who's going"); if (/You \(you\)/.test(t)) throw new Error("says You (you)");
+  });
+
+  // ---- Reserve and My trips
+  await step("After reserving, the badge says the DP is pending, not paid", async () => {
+    await joiner.evaluate(() => sessionStorage.setItem("trailpeak.pending", JSON.stringify({ tripId: "receipt-test", date: "2099-01-01", size: 1, pickup: 0 })));
+    await joiner.goto(`${base}/reserve.html${J}`); await settle(joiner);
+    await joiner.locator("#rv-en").fill("Rosa Cruz"); await joiner.locator("#rv-em").fill("9171234567");
+    await joiner.locator("#agree").check(); await joiner.locator("#pay-btn").click();
+    await joiner.locator("#done").waitFor();
+    is((await joiner.locator(".ok-badge").innerText()).trim(), "DP pending", "badge");
+  });
+  for (const [what, act] of [
+    ["move", async p => { await p.locator('[data-move="TP-CXD"]').click(); await p.locator('[data-move-form="TP-CXD"] button[type="submit"]').click(); }],
+    ["cancel", async p => { await p.locator('[data-cancel="TP-CXD"]').click(); await p.locator('[data-cancel-yes="TP-CXD"]').click(); }],
+  ]) await step(`My trips: a failed ${what} shows its error on that booking, not another one`, async () => {
+    await joiner.goto(`${base}/mytrips.html${J}`); await settle(joiner);
+    await act(joiner);
+    await joiner.locator(".srv-err").waitFor();
+    const at = await joiner.locator("article.booking", { has: joiner.locator(".srv-err") }).innerText();
+    has(at, /TP-CXD/, "error is on");
+  });
+
+  // ---- Organizer
+  let refuse = false;
+  const org = await open({ answer: q => refuse && q.table === "departures" && q.update ? no : undefined });
+  const K = "receipt-test|2099-01-01", dash = async () => { await org.goto(`${base}/dashboard.html`); await org.locator(`[data-close="${K}"]`).waitFor(); await settle(org); };
+  await step("Dashboard: a date that can't be closed or cancelled says why on screen", async () => {
+    await dash(); refuse = true;
+    const row = org.locator(`[data-key="${K}"]`);
+    await row.locator("[data-close]").click(); await row.getByText("The server said no.").waitFor({ timeout: 3000 });
+    is(await focused(org, "data-close"), K, "focus after a failed close");
+    await row.locator("[data-cancel]").click(); await row.locator("[data-confirm]").click(); await org.waitForTimeout(400);
+    await row.getByText("The server said no.").waitFor({ timeout: 3000 });
+    is(await focused(org, "data-confirm"), K, "focus after a failed cancel");
+    refuse = false;
+  });
+  await step("Dashboard: focus stays by the date after Keep, Close, Reopen and Add date", async () => {
+    await dash();
+    await org.locator(`[data-cancel="${K}"]`).click(); await org.keyboard.press("Tab"); await org.keyboard.press("Enter");
+    is(await focused(org, "data-cancel"), K, "focus after Keep the date");
+    for (const word of ["Reopen", "Close"]) {
+      await org.locator(`[data-close="${K}"]`).focus(); await org.keyboard.press("Enter");
+      await org.locator(`[data-close="${K}"]`, { hasText: word }).waitFor(); await org.waitForTimeout(100);
+      is(await focused(org, "data-close"), K, `focus when the button became ${word}`);
+    }
+    if (await org.locator(`[data-key="${K}"] .error`, { hasText: "said no" }).count()) throw new Error("old error still shown");
+    await org.locator("#nd-receipt-test").fill("2099-05-05"); await org.locator("#nd-receipt-test").press("Enter");
+    await org.locator('[data-key="receipt-test|2099-05-05"]').waitFor(); await org.waitForTimeout(100);
+    is(await focused(org), "nd-receipt-test", "focus after Add date");
+    await org.locator('[data-cancel="receipt-test|2099-05-05"]').click(); await org.keyboard.press("Enter");
+    await org.locator('[data-key="receipt-test|2099-05-05"] .pill.cancelled').waitFor(); await org.waitForTimeout(100);
+    is(await focused(org, "data-key"), "receipt-test|2099-05-05", "focus after cancelling a date");
+  });
+  await step("Post a trip: removing a row keeps focus and renumbers the rest", async () => {
+    await org.goto(`${base}/organize.html`); await settle(org);
+    await org.getByRole("button", { name: "Remove date 1" }).focus(); await org.keyboard.press("Enter");
+    is(await focused(org, "aria-label"), "Remove date 1", "focus");
+    await org.locator("#add-date").click();
+    is((await org.locator('#dates input[type="date"]').evaluateAll(i => i.map(x => x.getAttribute("aria-label")))).join(), "Date 1,Date 2", "labels");
+  });
+  await step("Organizer sign-up doesn't say TrailPeak holds the DP or takes a commission", async () => {
+    await joiner.goto(`${base}/organizer-signup.html${J}`); await settle(joiner);
+    const t = await joiner.locator("main").evaluate(m => m.textContent);
+    if (/deducts|minus TrailPeak|sends the rest/i.test(t)) throw new Error("still describes a commission");
+    has(t, /straight to you/, "payout copy");
+  });
+  await step("Phone: the notice icon keeps its size", async () => {
+    const phone = await open({ query: J, width: 375 });
+    await phone.goto(`${base}/organizer-signup.html${J}`); await settle(phone);
+    is(Math.round((await phone.locator("#s1 .proto-note svg").boundingBox()).width), 18, "icon width");
+  });
+  // Next year, "Jan 9" needs no year but last year's dates do.
+  await step("Dates show the year only when it isn't this year", async () => {
+    const p = await joiner.context().newPage();
+    await p.clock.setFixedTime(new Date("2027-01-05T04:00:00Z"));
+    for (const url of ["index.html", "trip.html", "mytrips.html", "dashboard.html", "reserve.html"]) {
+      await p.goto(`${base}/${url}${url === "dashboard.html" ? "" : J}${url === "trip.html" ? "#receipt-test" : ""}`); await settle(p);
+      const got = await p.evaluate(() => { const f = typeof nice === "function" ? nice : niceDate; return [f("2027-01-09"), f("2026-11-07")].join(" | "); });
+      is(got, "Sat, Jan 9 | Sat, Nov 7, 2026", url);
+    }
+  });
+
+  // ---- Mobile numbers: the ways people type them, saved in one format
+  const typed = ["917 123 4567", "0917 123 4567", "+63 917 123 4567"], wrong = ["0917 123 456", "0917 123 45678", "02 8123 4567"], saved = "+63 917 123 4567";
+  await step("Sign-in: 917…, 0917… and +63 917… all save as +63 917 123 4567", async () => {
+    const got = [];
+    const p = await open({ query: J, answer: q => q.table !== "profiles" ? undefined : q.update ? (got.push(q.update.phone), { data: null, error: null })
+      : { data: { id: "10000000-0000-0000-0000-000000000003", name: "Test Joiner", phone: "", role: "joiner" }, error: null } });
+    // The fake sign-in has no onAuthStateChange, which this page listens to.
+    await p.route("**/config.js", async r => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replace("auth:{getSession", "auth:{onAuthStateChange:()=>{},getSession") }); });
+    for (const number of [...wrong, ...typed]) {
+      await p.goto(`${base}/signin.html${J}`); await p.locator("#pphone").waitFor();
+      await p.locator("#pphone").fill(number); await p.locator("#agree").check();
+      const before = got.length;
+      await p.locator('#step-profile button[type="submit"]').click(); await p.waitForTimeout(300);
+      if (wrong.includes(number)) { is(got.length, before, `${number} saved`); is(await focused(p), "pphone", `focus after ${number}`); }
+      else is(got.at(-1), saved, number);
+    }
+    is(got.length, typed.length, "saves");
+  });
+  await step("Organizer sign-up: mobile and wallet numbers do the same", async () => {
+    const got = [];
+    const p = await open({ query: J, answer: q => q.name === "apply_as_organizer" ? (got.push([q.args.p_phone, q.args.p_payout.number].join(" | ")), { data: null, error: null }) : undefined });
+    const photo = { name: "id.png", mimeType: "image/png", buffer: Buffer.from("x") };
+    for (const number of typed) {
+      await p.goto(`${base}/organizer-signup.html${J}`); await settle(p);
+      await p.locator("#org").fill("Test Trails");
+      for (const bad of wrong) { await p.locator("#phone").fill(bad); await p.locator('#s1 button[type="submit"]').click(); is(await p.locator("#s1").isVisible(), true, `still on step 1 after ${bad}`); }
+      await p.locator("#phone").fill(number); await p.locator('#s1 button[type="submit"]').click();
+      await p.locator("#idtype").selectOption({ index: 1 }); await p.locator("#idfront").setInputFiles(photo); await p.locator("#selfie").setInputFiles(photo);
+      await p.locator('#s2 button[type="submit"]').click(); await p.locator("#skip3").click();
+      for (const bad of wrong) { await p.locator("#wnum").fill(bad); await p.locator('#s4 button[type="submit"]').click(); is(await p.locator("#s4").isVisible(), true, `still on step 4 after ${bad}`); }
+      await p.locator("#wnum").fill(number); await p.locator('#s4 button[type="submit"]').click();
+      await p.locator("#s5").waitFor();
+      is(got.at(-1), `${saved} | ${saved}`, number);
+    }
+  });
+  await step("Reserve sends the profile's number as the wallet number, however it was stored", async () => {
+    for (const phone of [saved, "0917 123 4567"]) {
+      let sent;
+      const p = await open({ query: J, answer: q => q.name === "book_trip" ? (sent = q.args.p_wallet_number, { data: { ref: "TP-LOCAL" }, error: null })
+        : q.table === "profiles" ? { data: { id: "10000000-0000-0000-0000-000000000003", name: "Test Joiner", phone, role: "joiner" }, error: null } : undefined });
+      await p.evaluate(() => sessionStorage.setItem("trailpeak.pending", JSON.stringify({ tripId: "receipt-test", date: "2099-01-01", size: 1, pickup: 0 })));
+      await p.goto(`${base}/reserve.html${J}`); await settle(p);
+      await p.locator("#rv-en").fill("Rosa Cruz"); await p.locator("#rv-em").fill("9181234567");
+      await p.locator("#agree").check(); await p.locator("#pay-btn").click(); await p.locator("#done").waitFor();
+      is(sent, saved, `stored as ${phone}`);
+    }
+  });
+
+  // ---- The trip page's Reserve button
+  await step("Trip: a tap on Reserve isn't lost when the page's data arrives just after it", async () => {
+    const p = await open({ query: J });
+    await p.evaluate(() => localStorage.setItem("trailpeak.bookings", "[]"));   // an old copy, so the refresh finds changes
+    let release; const held = new Promise(ok => { release = ok; });
+    await p.route("**/test-api", async r => { if (/"table":"reviews"/.test(r.request().postData() || "")) await held; await r.continue().catch(() => {}); });
+    await p.route("**/reserve.html", async r => { await new Promise(ok => setTimeout(ok, 1000)); await r.continue().catch(() => {}); });   // slow signal
+    await p.goto(`${base}/trip.html${J}#receipt-test`);
+    await p.locator("#reserve").click({ noWaitAfter: true }); release();
+    await p.waitForURL(/reserve\.html/, { timeout: 5000 });
+  });
+  await step("Trip: Reserve shows only once it works", async () => {
+    const p = await open({ query: J });
+    await p.route("**/trips.js", async r => { await new Promise(ok => setTimeout(ok, 1500)); await r.continue(); });   // slow signal
+    await p.goto(`${base}/trip.html${J}#receipt-test`, { waitUntil: "commit" });
+    await p.locator("#book").waitFor({ state: "attached" }); await p.waitForTimeout(300);
+    is(await p.locator("#reserve").isVisible(), false, "Reserve visible before the page is ready");
+    await p.locator("#reserve").waitFor();
+  });
+  await step("Phone: the bottom Reserve bar goes to the booking panel and keeps the trip", async () => {
+    const p = await open({ query: J, width: 375 });
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    for (const [link, target] of [[".mobile-bar a", "book"], ['#dp-note a[href="#how-booking-works"]', "how-booking-works"]]) {
+      await p.locator(link).click(); await settle(p);
+      is(await p.locator("h1").innerText(), "Local receipt test hike", `page after ${link}`);
+      is(new URL(p.url()).hash, "#receipt-test", "address");
+      const y = (await p.locator("#" + target).boundingBox()).y;
+      if (y < 64 || y > 400) throw new Error(`${target} is at ${Math.round(y)}px, not just under the header`);
+    }
+    await p.locator(".mobile-bar a").click(); await p.locator("#reserve").click(); await p.waitForURL(/reserve\.html/);
+  });
+  for (const [url, title] of [[`trip.html${J}#receipt-test`, "Local receipt test hike"], [`org.html${J}#local-trail-test`, "Local Trail Test"]]) {
+    await step(`Skip to content keeps ${url.split("?")[0]} on the same page`, async () => {
+      await joiner.goto(`${base}/faq.html${J}`); await joiner.goto(`${base}/${url}`); await settle(joiner);
+      await joiner.locator(".skip").focus(); await joiner.keyboard.press("Enter"); await settle(joiner);
+      is(await joiner.locator("h1").innerText(), title, "heading"); is(await focused(joiner), "main", "focus");
+    });
+  }
+} catch (e) { fail++; console.error("FAIL", e.message.split("\n")[0]); }
+finally { await browser?.close(); server.kill(); }
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

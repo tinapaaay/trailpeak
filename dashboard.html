@@ -320,7 +320,7 @@ table.joiners { width: 100%; border-collapse: collapse; min-width: 720px; }
 <script>
 const $ = id => document.getElementById(id);
 const pesos = n => "₱" + Math.round(n).toLocaleString(); // rounds: commission makes centavos
-const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(iso.startsWith("2026") ? {} : { year: "numeric" }) });
+const nice = iso => new Date(iso + "T00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...yearIfOther(iso) });
 const esc = escapeHtml;
 
 // ---- Who is looking -------------------------------------------------------
@@ -508,7 +508,7 @@ async function start() {
            <button type="button" class="link-btn" data-slots="${k}" aria-expanded="${!!s.editing}" aria-controls="cap-${id}">Change slots<span class="sr"> for ${nice(s.date)}</span></button>
            <button type="button" class="link-btn" data-close="${k}">${s.status === "closed" ? "Reopen" : "Close"}<span class="sr"> ${nice(s.date)}</span></button>
            <button type="button" class="link-btn danger" data-cancel="${k}">Cancel for weather<span class="sr"> on ${nice(s.date)}</span></button>`;
-        return `<div class="date-row${k === selected ? " selected" : ""}" data-key="${k}">
+        return `<div class="date-row${k === selected ? " selected" : ""}" data-key="${k}" tabindex="-1">
           <span class="when">${nice(s.date)}<br><span class="meta" style="font-family:var(--font-body);font-weight:400">Meetup ${esc(t.meet)}</span></span>
           <div class="fill"><div class="bar" role="img" aria-label="${booked} of ${s.cap} slots booked"><span style="width:${pct}%"></span></div><span class="data">${booked} of ${s.cap} booked</span></div>
           <span class="pill ${st}">${statusLabel[st]}</span>
@@ -526,6 +526,7 @@ async function start() {
               <div class="actions"><button type="button" class="btn btn-danger label-caps" data-confirm="${k}">Cancel this date</button><button type="button" class="btn btn-secondary label-caps" data-keep="${k}">Keep the date</button></div>
             </div>` : ""}
           ${reconLine(s)}
+          ${s.error ? `<p class="error"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span>${esc(s.error)}</span></p>` : ""}
           ${s.note ? `<p class="note-line">${esc(s.note)}</p>` : ""}
         </div>`;
       }).join("");
@@ -882,6 +883,11 @@ async function start() {
 
   // ---- Actions ------------------------------------------------------------
   const say = msg => { $("live").textContent = msg; };
+  // Redrawing the trips removes the button that was pressed. Put focus back on that date's button
+  // (or its row), so keyboard users don't start again from the top of the page.
+  const focusDate = (k, attr = "key") => document.querySelector(`[data-${attr}="${k}"]`)?.focus();
+  // The server said no: show why on that date. The live region alone is only heard, never seen.
+  const dateFailed = (k, attr, msg) => { state[k].error = msg; renderTrips(); focusDate(k, attr); say(msg); };
   document.addEventListener("click", async e => {
     const t = e.target.closest("button"); if (!t) return;
     const d = t.dataset;
@@ -907,9 +913,10 @@ async function start() {
     }
     if (d.close) {
       const s = state[d.close], to = s.status === "closed" ? "open" : "closed";
-      try { await TP.setDateStatus(s.trip.id, s.date, to); } catch (err) { say(err.message); return; }
+      try { await TP.setDateStatus(s.trip.id, s.date, to); } catch (err) { dateFailed(d.close, "close", err.message); return; }
+      s.error = "";
     }
-    if (d.close) { const s = state[d.close]; s.status = s.status === "closed" ? "open" : "closed"; s.note = s.status === "closed" ? "Closed: joiners can't book this date any more. Existing bookings stay." : ""; renderAll(); say(`${nice(s.date)} ${s.status === "closed" ? "closed" : "reopened"}.`); }
+    if (d.close) { const s = state[d.close]; s.status = s.status === "closed" ? "open" : "closed"; s.note = s.status === "closed" ? "Closed: joiners can't book this date any more. Existing bookings stay." : ""; renderAll(); focusDate(d.close, "close"); say(`${nice(s.date)} ${s.status === "closed" ? "closed" : "reopened"}.`); }
     if (d.release !== undefined) {
       const s = state[selected]; s.adding = false; s.outChange = null; s.release = { index: Number(d.release) };
       renderJoiners(); document.querySelector('input[name="rl-what"]:checked')?.focus(); return;
@@ -987,16 +994,16 @@ async function start() {
       else document.querySelector(`[data-slots="${d.slots}"]`).focus();
     }
     if (d.cancel) { state[d.cancel].confirm = true; renderTrips(); document.querySelector(`[data-confirm="${d.cancel}"]`).focus(); }
-    if (d.keep) { state[d.keep].confirm = false; renderTrips(); say("Date kept."); }
+    if (d.keep) { state[d.keep].confirm = false; state[d.keep].error = ""; renderTrips(); focusDate(d.keep, "cancel"); say("Date kept."); }
     if (d.confirm) {
       const s = state[d.confirm];
       const effect = cancelEffect(s).replace(" will be ", " ").replace("marked for you to refund", "to refund");
-      try { await TP.setDateStatus(s.trip.id, s.date, "cancelled"); } catch (err) { say(err.message); return; }
-      s.confirm = false; s.status = "cancelled";
+      try { await TP.setDateStatus(s.trip.id, s.date, "cancelled"); } catch (err) { dateFailed(d.confirm, "confirm", err.message); return; }
+      s.confirm = false; s.error = ""; s.status = "cancelled";
       s.note = s.bookings.length ? `Date cancelled: ${effect} Tell your joiners yourself too: text messages aren't connected yet.` : "Date cancelled.";
       s.bookings = [];   // the database cancelled them; they're no longer on this date
       if (selected === d.confirm) selected = keys().find(k => state[k].status !== "cancelled" && state[k].bookings.length) || selected;
-      renderAll(); say(`${nice(s.date)} cancelled. ${s.note}`);
+      renderAll(); focusDate(d.confirm); say(`${nice(s.date)} cancelled. ${s.note}`);
     }
     if (d.publish || d.archive || d.restore) {
       const id = d.publish || d.archive || d.restore, t2 = mine.find(x => x.id === id);
@@ -1203,7 +1210,7 @@ async function start() {
     if (msg) return;
     try { await TP.addDate(id, date, slots); } catch (e2) { err.hidden = false; err.querySelector("span").textContent = e2.message; return; }
     state[id + "|" + date] = { trip, date, cap: slots, status: "open", bookings: [], note: "New date: joiners can book it now." };
-    renderAll(); say(`${nice(date)} added with ${slots} open slots.`);
+    renderAll(); $("nd-" + id).focus(); say(`${nice(date)} added with ${slots} open slots.`);
   });
 
   async function copy(text, btn, label) {
