@@ -32,7 +32,8 @@ Joiner hikes in the Philippines are organized in Facebook groups: long hand-type
 - `mytrips.html`: a joiner's bookings, with move date and cancel, and a review once the trip date has passed
 - `organizer-signup.html`: mock organizer sign-up (account, ID check, business, payout)
 - `organize.html`: organizer form to post a trip, with live preview, Facebook text and a share image; `organize.html?edit=<trip id>` edits a trip you published
-- `dashboard.html`: organizer dashboard with bookings, joiner list, payouts, and add/close/cancel dates (past dates show as Done)
+- `dashboard.html`: organizer dashboard with bookings, joiner list, payouts, and add/close/cancel dates (past dates show as Done); offline it shows the joiner list saved on the phone (ADR-018)
+- `manifest.webmanifest`, `sw.js`, `icons/`: the installable app. The service worker saves the site's files so the dashboard opens with no signal; it never saves Supabase data (ADR-018)
 - `privacy.html`, `terms.html`: privacy policy and terms of service (needed for Google sign-in)
 - `styles.css`: shared tokens and components used by every page
 - `trips.js`: details for every trip (shared by search and trip pages)

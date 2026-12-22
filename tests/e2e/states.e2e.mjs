@@ -26,7 +26,9 @@ try {
   browser = await chromium.launch();
   // answer(request) returns a made-up reply for that call, or undefined to use the fake database.
   const open = async ({ query = "", answer = null, width = 1280, warm = true } = {}) => {
-    const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+    // No service worker here: it fetches files itself, so page.route() below couldn't slow or change
+    // them (TP-064). offline.e2e.mjs tests the service worker.
+    const page = await (await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" })).newPage();
     page.setDefaultTimeout(10000);
     if (answer) await page.route("**/test-api", async r => {
       const made = answer(JSON.parse(r.request().postData() || "{}"));
