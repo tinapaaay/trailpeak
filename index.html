@@ -202,7 +202,14 @@ function setLevel(l) {
   document.querySelectorAll(".filter").forEach(b => b.setAttribute("aria-pressed", b.dataset.level === l));
   render();
 }
-document.getElementById("search").addEventListener("submit", e => { e.preventDefault(); render(); });
+document.getElementById("search").addEventListener("submit", e => {
+  e.preventDefault(); render();
+  // On a phone the results start below the screen, so go to them or the button seems to do nothing.
+  // Focus goes too, so keyboards and screen readers continue from the results.
+  const title = document.getElementById("results-title");
+  title.focus({ preventScroll: true });
+  title.scrollIntoView();
+});
 ["when", "when-date", "size", "pickup"].forEach(id => document.getElementById(id).addEventListener("change", render));
 // "Pick a date…" shows a date box; the other choices hide it.
 document.getElementById("when").addEventListener("change", e => {

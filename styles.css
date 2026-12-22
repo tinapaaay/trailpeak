@@ -188,7 +188,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   padding-bottom: var(--space-lg); margin-bottom: var(--space-lg);
   border-bottom: 1px solid var(--color-border);
 }
-.results-head h2 { font: 700 32px/1.15 var(--font-display); letter-spacing: -0.02em; }
+.results-head h2 { font: 700 32px/1.15 var(--font-display); letter-spacing: -0.02em; scroll-margin-top: 88px; } /* stop below the sticky header */
 .results-head p { color: var(--color-secondary); font-size: 15px; }
 .filters { display: flex; gap: var(--space-sm); flex-wrap: wrap; margin-bottom: var(--space-lg); }
 .filter { white-space: nowrap; flex: none; }
