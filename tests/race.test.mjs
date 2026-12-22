@@ -244,6 +244,20 @@ for (let k = 0; k < 5; k++) {
 }
 check(`Cancel vs DP recorded at the same moment (x5): ends cancelled, DP confirmed, refund pending, one seat release [${[...new Set(detail12)].join(", ")}]`, ok12);
 
+// 13. TP-041: the mountain is closed while joiners book the same date (repeated). Every booking
+// that got in is counted in the closure's own report, and nobody gets in afterwards.
+let ok13 = true, detail13 = [];
+for (let k = 0; k < 8; k++) {
+  const d = await departure(20);
+  const [shut, ...tries] = await Promise.all([
+    settle(admin.query(`select joiners from close_mountain('Race', $1, $1, 'Test page', 'Race test')`, [d])),
+    ...Array.from({ length: 6 }, async (_, i) => book(await S(i), d, 1))]);
+  const late = await book(await S(9), d, 1), o = await occupancy(d);
+  detail13.push(`${o.taken} in, ${tries.filter(x => !x.ok).length} refused`);
+  if (!shut.ok || shut.rows[0].joiners !== o.taken || late.ok || !/Race is closed/.test(late.err)) ok13 = false;
+}
+check(`Closing a mountain while joiners book it (x8): the report counts everyone who got in, nobody after [${detail13.join("; ")}]`, ok13);
+
 for (const c of [...pool.filter(Boolean), org, org2]) await c.end();
 await admin.end();
 console.log(`\n${pass} passed, ${fail} failed`);

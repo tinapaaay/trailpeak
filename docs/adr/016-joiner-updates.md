@@ -28,4 +28,6 @@ Organizers had an activity feed; joiners had nothing. When an organizer recorded
 
 - Easier: adding email or SMS later (read unsent rows), and adding new kinds (add to the check constraint and the trigger).
 - Harder: every new booking state change should ask "should the joiner hear about this?"
+- **Old updates are deleted** (TP-070, migration 0002): a daily pg_cron job removes updates that are read and over a year old. Unread ones stay. It is separate from `expire_holds()`, which releases seats, so housekeeping can't slow or stop that. Without pg_cron nothing is deleted.
+- **One update per change is enough.** The trigger reports only the first thing that matches, which would hide one half of a change that both moves and cancels a booking. No booking function does that: `move_booking` changes the date but never the status, and cancel, release and expiry never change the date. A new function that combines them must revisit this.
 - Not covered yet: a warning *before* a hold expires (needs a scheduled job and is most useful by SMS or email, so it belongs with #38), and "slots reopened" (#52).
