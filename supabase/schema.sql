@@ -755,6 +755,23 @@ $$;
 
 
 --
+-- Name: clear_old_joiner_updates(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.clear_old_joiner_updates() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare n int;
+begin
+  delete from public.joiner_activity
+   where read_at is not null and created_at < now() - interval '1 year';
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+
+--
 -- Name: derived_payment_status(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3498,6 +3515,13 @@ GRANT ALL ON FUNCTION public.cancel_outside_booking(p_id uuid, p_reason text) TO
 --
 
 REVOKE ALL ON FUNCTION public.clear_old_details() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION clear_old_joiner_updates(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.clear_old_joiner_updates() FROM PUBLIC;
 
 
 --

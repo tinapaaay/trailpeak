@@ -126,6 +126,8 @@ Database updates never reset a value you changed.
 
 **The expiry job.** `schema.sql` turns on Supabase's **pg_cron** extension and schedules `expire_holds()` every 5 minutes. If the SQL editor showed a notice that pg_cron isn't set up, open **Database → Extensions**, turn on **pg_cron**, and run the `cron.schedule(…)` line the notice gives. Even without it, slots are released on time; only the "Expired" label waits until the next booking or page load. To check the job: `select jobname, schedule from cron.job;`
 
+**The updates cleanup.** Migration `0002` adds a second pg_cron job, `trailpeak-clear-joiner-updates`, that runs once a day (2:17 AM in Manila) and deletes joiner updates that are read and over a year old. To check it: `select jobname, schedule from cron.job;` should list both jobs.
+
 ## What's real and what's still simulated
 
 | Real now | Still simulated |
