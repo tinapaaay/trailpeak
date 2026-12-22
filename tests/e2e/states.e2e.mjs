@@ -92,6 +92,22 @@ try {
     is(await focused(joiner), "results-title", "focus");
   });
 
+  await step("Phone: Find trips brings the results into view, by tap or Enter, with matches or none", async () => {
+    const p = await open({ query: J, width: 375 });
+    for (const [where, how, shows] of [["batangas", "tap", ".card"], ["batangas", "Enter", ".card"], ["nowhere", "tap", ".empty"]]) {
+      await p.goto(`${base}/index.html${J}`); await settle(p);
+      await p.locator("#where").fill(where);
+      if (how === "tap") await p.getByRole("button", { name: "Find trips" }).click(); else await p.locator("#where").press("Enter");
+      await p.locator(shows).waitFor(); await p.waitForTimeout(200);
+      const y = (await p.locator("#results-title").boundingBox()).y;
+      if (shows === ".card" && (y < 64 || y > 200)) throw new Error(`${where}, ${how}: results title is at ${Math.round(y)}px, not just under the header`);
+      // With no matches the page is too short to scroll that far, so check the message is all on screen.
+      const box = await p.locator(shows).boundingBox();
+      if (shows === ".empty" && (y < 64 || box.y + box.height > 900)) throw new Error(`${where}, ${how}: message ends at ${Math.round(box.y + box.height)}px, below the 900px screen`);
+      is(await focused(p), "results-title", `${where}, ${how}: focus`);
+    }
+  });
+
   // ---- Trip page with a keyboard
   await step("Trip: focus stays on + and the month arrow at their limits", async () => {
     await joiner.goto(`${base}/trip.html${J}#receipt-test`); await settle(joiner);
