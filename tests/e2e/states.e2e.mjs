@@ -321,6 +321,39 @@ try {
       is(await joiner.locator("h1").innerText(), title, "heading"); is(await focused(joiner), "main", "focus");
     });
   }
+  // ---- Data that arrives while someone is already using the page
+  const slowSlots = (p, ms) => p.route("**/test-api", async r => { if (/"all_slots"/.test(r.request().postData() || "")) await new Promise(ok => setTimeout(ok, ms)); await r.continue().catch(() => {}); });
+  await step("First visit on a slow signal: typing a search early keeps it, and the trips still arrive", async () => {
+    for (const [typed, shows] of [["batangas", ".card"], ["nowhere", ".empty"]]) {
+      const p = await open({ query: J, warm: false, width: 375 });
+      await slowSlots(p, 1500);
+      await p.goto(`${base}/index.html${J}`); await p.getByText("Loading trips…").waitFor();
+      await p.locator("#where").fill(typed);
+      await p.locator(shows).waitFor({ timeout: 8000 }); await settle(p);
+      is(await p.locator("#where").inputValue(), typed, "typed search");
+      is(await focused(p), "where", "focus");
+      is(await p.locator("#grid").getAttribute("aria-busy"), null, "still marked as loading");
+    }
+  });
+  await step("First visit, trips arrive before the page's own script: they still show", async () => {
+    const p = await open({ query: J, warm: false });
+    await p.route("**/cards.js", async r => { await new Promise(ok => setTimeout(ok, 2500)); await r.continue(); });
+    await p.goto(`${base}/index.html${J}`, { waitUntil: "commit" });
+    await p.locator("#where").fill("batangas");
+    await p.locator(".card").waitFor({ timeout: 8000 });
+  });
+  await step("Dashboard: an open Cancel date question stays when new data arrives", async () => {
+    const p = await open();
+    await p.goto(`${base}/dashboard.html`); await p.locator(`[data-cancel="${K}"]`).waitFor(); await settle(p);
+    // An old saved copy, so the refresh finds changes.
+    await p.evaluate(() => { const c = JSON.parse(localStorage.getItem("trailpeak.cache.v1")); c.settings = {}; c.reviews = [{ tripId: "gone", stars: 5 }]; localStorage.setItem("trailpeak.cache.v1", JSON.stringify(c)); });
+    await slowSlots(p, 1000);
+    await p.goto(`${base}/dashboard.html`);
+    await p.locator(`[data-cancel="${K}"]`).click(); await p.locator(".confirm").waitFor();
+    await p.waitForTimeout(3000);
+    is(await p.locator(".confirm").count(), 1, "question still open");
+  });
+
   // ---- Post a trip offers only what is saved
   await step("Post a trip: no photo picker or own policy, and the standard policy is listed", async () => {
     for (const q of ["", "?edit=receipt-test"]) {

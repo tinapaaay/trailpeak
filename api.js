@@ -117,7 +117,8 @@ function tpUser(p, email, unread = 0, authUser = null) {
 TP.sync = async function ({ reload = true } = {}) {
   if (!TP.online) return;
   const startGen = TP.authGen;
-  const before = JSON.stringify([tpReadCache().trips, tpReadCache().slots, tpReadCache().reviews, localStorage.getItem(TP_USER_KEY), localStorage.getItem(TP_BOOKINGS_KEY)]);
+  const snapshot = () => JSON.stringify([tpReadCache().trips, tpReadCache().slots, tpReadCache().reviews, localStorage.getItem(TP_USER_KEY), localStorage.getItem(TP_BOOKINGS_KEY)]);
+  let before = snapshot();
   const [{ data: trips, error: e1 }, { data: slots, error: e2 }, { data: deps }, { data: reviews }, { data: settings }, { data: closures }] = await Promise.all([
     TP.db.from("trips").select("*").order("created_at"),   // status: draft / published / archived (TP-053)
     TP.db.rpc("all_slots"),
@@ -132,6 +133,13 @@ TP.sync = async function ({ reload = true } = {}) {
   tpWriteCache({ trips, slots: slots.map(s => ({ ...s, trailClosed: shut[s.trip_id + "|" + s.date] || null, sample_booked: dep[s.trip_id + "|" + s.date]?.sample_booked || 0, capacity: dep[s.trip_id + "|" + s.date]?.capacity })),
     reviews: (reviews || []).map(r => ({ tripId: r.trip_id, name: r.display_name, date: r.created_at.slice(0, 10), stars: r.stars, text: r.body })),
     settings: Object.fromEntries((settings || []).map(r => [r.key, Number(r.value)])), at: Date.now() });
+
+  // First visit: a page that can fill in the trips where they are (the search page) does it now,
+  // so nothing typed meanwhile is lost and only an account change can still reload it.
+  if (TP.firstSync) {
+    TP.firstDataReady = true;
+    if (TP.onFirstData) { TP.onFirstData(); before = snapshot(); }
+  }
 
   // If a sign-out happened while public data was loading, discard account writes!
   if (startGen !== TP.authGen) {
@@ -217,11 +225,15 @@ TP.sync = async function ({ reload = true } = {}) {
     if (typeof renderOwnAvatars === "function") renderOwnAvatars();
   }
   if (startGen !== TP.authGen) return;
-  const after = JSON.stringify([tpReadCache().trips, tpReadCache().slots, tpReadCache().reviews, localStorage.getItem(TP_USER_KEY), localStorage.getItem(TP_BOOKINGS_KEY)]);
-  if (reload && before !== after && !TP.dirty && typeof location !== "undefined" && typeof location.reload === "function") location.reload();
+  if (reload && before !== snapshot() && !TP.dirty && typeof location !== "undefined" && typeof location.reload === "function") location.reload();
 };
 // Once someone starts typing or choosing, never reload the page under them.
 ["input", "change", "submit"].forEach(ev => document.addEventListener(ev, () => { TP.dirty = true; }, true));
+// Pressing a button in the page counts too: a reload would close the question or message it opened.
+// Not on a first visit, where the page has nothing to show until that reload.
+document.addEventListener("click", e => {
+  if (!TP.firstSync && e.target.closest?.("main button, main summary")) TP.dirty = true;
+}, true);
 
 // ---- Accounts -------------------------------------------------------------------------
 // Preference lives in the account's Auth metadata; no photo binary or profile-table change.

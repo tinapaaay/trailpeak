@@ -43,7 +43,14 @@ try {
     if ((r.request().postData() || "").includes("outside_booking_changes")) await new Promise(ok => setTimeout(ok, 900));
     await r.continue().catch(() => {});
   });
-  const dash = async () => { await org.goto(`${base}/dashboard.html`); await org.locator("#trips", { hasText: "Local receipt test hike" }).waitFor({ timeout: 30000 }); };
+  // The dashboard draws its saved copy, then reloads itself once if fresh data differs. Wait until
+  // that is over, or a step can read the page in the middle of the reload.
+  let orgLoads = 0; org.on("framenavigated", () => orgLoads++);
+  const dash = async () => {
+    await org.goto(`${base}/dashboard.html`);
+    for (let seen = -1; seen !== orgLoads;) { seen = orgLoads; await org.waitForLoadState("networkidle"); }
+    await org.locator("#trips", { hasText: "Local receipt test hike" }).waitFor({ timeout: 30000 });
+  };
   const trips = async ref => { await joiner.goto(`${base}/mytrips.html?testRole=joiner`); await joiner.locator(`[data-details="${ref}"], [data-review="${ref}"]`).first().waitFor({ timeout: 30000 }); };
 
   await dash();
