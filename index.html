@@ -111,10 +111,11 @@
 <script src="cards.js"></script>
 <script>
 // Trips come from trips.js (shared with the trip page). Cards need a few fields in their own shape.
-const tours = TRIPS.filter(isListed).map(t => ({
+const toTours = () => TRIPS.filter(isListed).map(t => ({
   ...t, length: `${t.typeLabel} · ${t.hours}`, page: `trip.html#${t.id}`,
   pickups: t.pickups.map(p => p.place), departures: Object.keys(t.departures).sort().map(d => [d, slotsLeft(t, d)]),
 }));
+let tours = toTours();
 
 // Dates: weekends run Friday to Sunday, because many joiner vans leave on Friday night.
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -185,6 +186,7 @@ function render() {
     grid.innerHTML = Array.from({ length: 3 }, () => `<div class="skeleton-card" aria-hidden="true"><div class="sk-photo"></div><div class="sk-line"></div><div class="sk-line"></div><div class="sk-line short"></div></div>`).join("");
     return;
   }
+  grid.removeAttribute("aria-busy");
   const where = document.getElementById("where").value.trim().toLowerCase();
   const [from, to] = dateRange();
   const size = Number(document.getElementById("size").value);
@@ -247,7 +249,14 @@ window.addEventListener("hashchange", () => {
   if (kind) document.querySelector(".results").scrollIntoView();
 });
 document.getElementById("show-all").addEventListener("click", showAllKinds);
-render();
+// First visit: the trips weren't here when the page was drawn. Fill them in without a reload, so a
+// search typed while waiting stays and applies (see TP.sync).
+TP.onFirstData = () => {
+  TP.firstSync = false;
+  TP.applyTo(TRIPS); tours = toTours();
+  addPickupChoices(); render();
+};
+if (TP.firstSync && TP.firstDataReady) TP.onFirstData(); else render();
 if (kind) document.querySelector(".results").scrollIntoView();
 </script>
 </body>
