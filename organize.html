@@ -81,7 +81,7 @@
 .chip[aria-pressed="true"] svg { display: block; }
 .custom { display: grid; grid-template-columns: 1fr auto; gap: var(--space-sm); max-width: 420px; }
 
-/* Radio cards: trip type, policy */
+/* Radio cards: trip type */
 .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-sm); }
 .choice { position: relative; display: grid; gap: 2px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--rounded-md); padding: var(--space-sm) var(--space-md); cursor: pointer; }
 .choice input { position: absolute; opacity: 0; }
@@ -89,17 +89,8 @@
 .choice:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .choice strong { font-weight: 700; }
 .choice span { color: var(--color-secondary); font-size: 15px; line-height: 1.4; }
-.choices.two { grid-template-columns: 1fr 1fr; }
 
-/* Photos */
-.drop { display: grid; place-items: center; gap: var(--space-xs); text-align: center; border: 1px dashed var(--color-secondary); border-radius: var(--rounded-lg); padding: var(--space-lg); background: var(--color-surface); cursor: pointer; }
-.drop:hover { background: var(--color-neutral); }
-.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.drop:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.thumbs { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
-.thumbs img { width: 96px; height: 64px; object-fit: cover; border-radius: var(--rounded-sm); }
-.check { display: flex; gap: var(--space-sm); align-items: flex-start; }
-.check input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--color-primary); flex: none; }
+.rules { display: grid; gap: var(--space-xs); padding-left: var(--space-md); }
 
 /* Inline money summary */
 .summary { background: var(--color-card); border-radius: var(--rounded-md); padding: var(--space-sm) var(--space-md); font-size: 15px; }
@@ -138,7 +129,7 @@
 }
 @media (max-width: 767px) {
   .page-head h1 { font-size: 32px; }
-  .grid2, .grid3, .choices, .choices.two, #f-mountain .grid2, #f-price .grid2 { grid-template-columns: 1fr; }
+  .grid2, .grid3, .choices, #f-mountain .grid2, #f-price .grid2 { grid-template-columns: 1fr; }
   #f-dates .grid2, .other { grid-template-columns: 1fr 1fr; }
   .row, .row-head { grid-template-columns: 1fr 136px 44px; }
   #f-dates .row-head, #dates .row { grid-template-columns: 1fr 96px 44px; }
@@ -313,25 +304,19 @@
       </section>
 
       <section class="fs" role="group" id="f-photos" aria-labelledby="f-photos-h">
-        <h2 class="legend" id="f-photos-h"><span class="step">8</span>Photos <span class="hint" style="font:inherit;font-size:15px;font-weight:400">optional</span></h2>
-        <label class="drop">
-          <input type="file" id="photos" accept="image/*" multiple>
-          <svg width="28" height="28" aria-hidden="true" style="color:var(--color-primary)"><use href="#i-mountain"/></svg>
-          <strong>Add photos from your past trips</strong>
-          <span class="hint" id="photo-hint">No photos? We'll use TrailPeak's default photo of this mountain, with credit.</span>
-        </label>
-        <div class="thumbs" id="thumbs"></div>
-        <label class="check" id="rights-row" hidden><input type="checkbox" id="rights"><span>I took these photos or have permission to use them, and the people in them agreed to be shown.</span></label>
-        <p class="error" id="f-photos-e"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span>Tick the box to confirm you can use these photos.</span></p>
+        <h2 class="legend" id="f-photos-h"><span class="step">8</span>Photo</h2>
+        <p class="hint" id="photo-hint">Your trip page uses TrailPeak's default photo of this mountain, with credit.</p>
       </section>
 
       <section class="fs" role="group" id="f-policy" aria-labelledby="f-policy-h">
         <h2 class="legend" id="f-policy-h"><span class="step">9</span>Cancellation policy</h2>
-        <div class="choices two">
-          <label class="choice"><input type="radio" name="policy" value="standard" checked><strong>TrailPeak standard</strong><span>Weather or closure: move or refund DP. You cancel: full refund. Joiner cancels 7+ days before: move once. Later: DP kept.</span></label>
-          <label class="choice"><input type="radio" name="policy" value="own"><strong>Write my own</strong><span>Must cover weather, your cancellation, and joiner cancellation.</span></label>
-        </div>
-        <textarea class="input" id="policy-own" rows="4" aria-label="Your cancellation policy" placeholder="Your policy" hidden></textarea>
+        <p class="hint">Every trip follows TrailPeak's standard policy. Joiners see it on your trip page before they reserve.</p>
+        <ul class="hint rules">
+          <li><strong>Weather or trail closure:</strong> the joiner moves to another date or gets the DP back.</li>
+          <li><strong>You cancel:</strong> full DP refund within 3 days.</li>
+          <li><strong>Joiner cancels 7 or more days before:</strong> they can move to another date once, free.</li>
+          <li><strong>Joiner cancels later, or doesn't show up:</strong> the DP isn't refunded.</li>
+        </ul>
       </section>
     </form>
 
@@ -402,7 +387,6 @@ const lists = {
   excl: { items: ["Meals", "Shower fee", "Tip for guides", "Side trip fees", "Personal gear"], on: ["Meals", "Shower fee", "Tip for guides"] },
   who:  { items: ["Solo joiners", "Couples", "Barkada", "Exclusive (private group)"], on: ["Solo joiners", "Couples", "Barkada"] },
 };
-let photoUrls = [];
 const $ = id => document.getElementById(id);
 const tick = '<svg width="16" height="16" aria-hidden="true"><use href="#i-tick"/></svg>';
 const xBtn = label => `<button type="button" class="remove" aria-label="Remove ${label}"><svg width="18" height="18" aria-hidden="true"><use href="#i-x"/></svg></button>`;
@@ -415,7 +399,7 @@ $("o-score").innerHTML = `<option value="">Choose 1–9</option>` + [1, 2, 3, 4,
 function showOther() {
   $("other-fields").hidden = !isOther();
   // TrailPeak has no photo of a mountain that isn't on its list, so don't promise one.
-  $("photo-hint").textContent = isOther() ? "No photos? We'll use TrailPeak's general trail photo and say it isn't this mountain." : "No photos? We'll use TrailPeak's default photo of this mountain, with credit.";
+  $("photo-hint").textContent = isOther() ? "Your trip page uses TrailPeak's general trail photo and says it isn't this mountain." : "Your trip page uses TrailPeak's default photo of this mountain, with credit.";
 }
 $("mountain").addEventListener("change", () => { showOther(); if (isOther()) $("o-name").focus(); });
 
@@ -485,16 +469,6 @@ addPickup("Cubao", "02:00"); addPickup("Greenfield", "02:45");
 $("add-date").onclick = () => { addDate(); $("dates").lastElementChild.querySelector("input").focus(); };
 $("add-pickup").onclick = () => { addPickup(); $("pickups").lastElementChild.querySelector("input").focus(); };
 
-// Photos
-$("photos").addEventListener("change", e => {
-  photoUrls.forEach(u => URL.revokeObjectURL(u));
-  photoUrls = [...e.target.files].map(f => URL.createObjectURL(f));
-  $("thumbs").innerHTML = photoUrls.map((u, i) => `<img src="${u}" alt="Uploaded photo ${i + 1}">`).join("");
-  $("rights-row").hidden = photoUrls.length === 0;
-  update();
-});
-document.querySelectorAll('input[name="policy"]').forEach(r => r.addEventListener("change", () => { $("policy-own").hidden = r.value !== "own" || !r.checked; }));
-
 // Read the form into a trip
 const to12 = t => { if (!t) return ""; let [h, m] = t.split(":").map(Number); const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return `${h}:${String(m).padStart(2, "0")} ${ap}`; };
 // Until a mountain is chosen the trip has no mountain facts; the preview shows a placeholder.
@@ -528,7 +502,7 @@ function readTrip() {
     length: `${type} · ${hoursText() || "time TBA"}`, rating: 0, reviews: 0,
     group, fee: Number($("fee").value) || 0, dp: Number($("dp").value) || 0, meet: to12($("meet").value),
     pickups: pickups.filter(([p]) => p).map(([p]) => p), pickupTimes: pickups, isNew: true, org: ORG, verified: !!(isOrganizer && me.idVerified),
-    departures, photo: m.photo, photoUrl: photoUrls[0], alt: m.photo === GENERAL_PHOTO ? `A mountain trail (TrailPeak's general photo, not ${m.name || "this mountain"})` : `${m.name} trail`, contact: phMobile($("contact").value),
+    departures, photo: m.photo, alt: m.photo === GENERAL_PHOTO ? `A mountain trail (TrailPeak's general photo, not ${m.name || "this mountain"})` : `${m.name} trail`, contact: phMobile($("contact").value),
     incl: lists.incl.on, excl: lists.excl.on, who: lists.who.on, type,
     joinGender: document.querySelector('input[name="join"]:checked')?.value || "all",
   };
@@ -645,7 +619,6 @@ document.getElementById("form").addEventListener("submit", e => {
     void $("dp").setAttribute("aria-invalid", !(t.dp > 0 && t.dp <= t.fee)) || true,
     check("f-incl", t.excl.length > 0),
     check("f-who", t.who.length > 0),
-    check("f-photos", photoUrls.length === 0 || $("rights").checked),
   ];
   const firstBad = document.querySelector(".fs.invalid");
   if (firstBad) {

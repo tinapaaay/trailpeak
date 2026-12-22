@@ -219,7 +219,8 @@ try {
       const before = got.length;
       await p.locator('#step-profile button[type="submit"]').click(); await p.waitForTimeout(300);
       if (wrong.includes(number)) { is(got.length, before, `${number} saved`); is(await focused(p), "pphone", `focus after ${number}`); }
-      else is(got.at(-1), saved, number);
+      // Saving moves on to the search page. Wait for that, or it can interrupt the next visit on a slow machine.
+      else { await p.waitForURL(/index\.html/); is(got.at(-1), saved, number); }
     }
     is(got.length, typed.length, "saves");
   });
@@ -291,6 +292,19 @@ try {
       is(await joiner.locator("h1").innerText(), title, "heading"); is(await focused(joiner), "main", "focus");
     });
   }
+  // ---- Post a trip offers only what is saved
+  await step("Post a trip: no photo picker or own policy, and the standard policy is listed", async () => {
+    for (const q of ["", "?edit=receipt-test"]) {
+      await org.goto(`${base}/organize.html${q}`); await settle(org);
+      is(await org.locator('input[type="file"], input[name="policy"], #policy-own').count(), 0, "controls that save nothing");
+      is(await org.locator("#f-policy li").count(), 4, "policy rules");
+      has(await org.locator("#photo-hint").innerText(), /default photo|general trail photo/, "photo note");
+    }
+  });
+  await step("FAQ doesn't promise an organizer's own policy", async () => {
+    await org.goto(`${base}/faq.html`);
+    if (/own policy/i.test(await org.locator("main").innerText())) throw new Error("still mentions it");
+  });
 } catch (e) { fail++; console.error("FAIL", e.message.split("\n")[0]); }
 finally { await browser?.close(); server.kill(); }
 console.log(`\n${pass} passed, ${fail} failed`);
