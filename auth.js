@@ -274,6 +274,12 @@ function dateState(status, left, iso) {
   return left > 0 ? "open" : "full";
 }
 
+// A closed mountain (TP-041), in one sentence for every page. Plain text: escape it for HTML.
+function closureText(c) {
+  const d = iso => new Date(iso.length > 10 ? iso : iso + "T00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", ...yearIfOther(iso.slice(0, 10)) });
+  return `${c.mountain} is closed ${c.until ? `through ${d(c.until)}` : "until further notice"}${c.reason ? `: ${c.reason}` : ""} (source: ${c.source}, checked ${d(c.checkedAt)}).`;
+}
+
 // ---- This account's reviews, copied from Supabase by TP.sync ----
 const TP_REVIEWS_KEY = "trailpeak.reviews";
 function getMyReviews() { try { return JSON.parse(localStorage.getItem(TP_REVIEWS_KEY)) || []; } catch { return []; } }

@@ -284,6 +284,9 @@ function card(b) {
       </form>` : pay === "sent" ? `<div class="row"><button type="button" class="link-btn" data-ref="${b.ref}">Change reference<span class="sr"> for ${esc(T.title)}</span></button></div>` : ""}`
     : "";
   const when = d === 0 ? "Today" : d === 1 ? "Tomorrow" : `In ${d} days`;
+  // The mountain is closed on this date (TP-041): the organizer decides, the joiner can already move.
+  const shut = !cancelled && !isPast && T.trailClosed?.[b.date];
+  const closureLine = shut ? `<p class="due"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span><strong>Trail closure.</strong> ${esc(closureText(shut))} Your booking is still in place. ${esc(T.org)} decides whether to cancel the date; if they do, any DP they recorded is marked for a refund.</span></p>` : "";
   const canMove = !cancelled && !isPast && d >= 7 && !b.moved;
   let panel = "";
   if (open[b.ref] === "move") {
@@ -355,6 +358,7 @@ function card(b) {
       ${b.paymentsReady && (b.receipt?.amount || pay === "pending") ? `<p class="note">${b.receipt?.amount ? `Recorded by the organizer · ${esc(b.receipt.method)}${b.receipt.reference ? ` · ref ${esc(b.receipt.reference)}` : ""} · received ${new Date(b.receipt.received_at).toLocaleString("en-PH", {timeZone:"Asia/Manila"})} PHT.` : `Pay the ${peso(b.expectedDp)} DP directly to ${esc(T.org)} and ask them to record receipt.`} TrailPeak does not verify wallet transfers or send payouts.</p>` : ""}
       ${b.note ? `<p class="note">${esc(b.note)}</p>` : ""}
       ${dpStep}
+      ${closureLine}
       ${detailsLine}
       ${!cancelled && !isPast ? `<div class="actions">
         <a class="btn btn-secondary label-caps" href="trip.html#${T.id}">Trip details</a>

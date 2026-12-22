@@ -79,9 +79,10 @@ TP.applyTo = function (trips) {
     if (!row.organizer_id) continue;
     if (!/^[\w-]{1,120}$/.test(row.id)) continue;   // ids go into links and page attributes
     // `saved` keeps the stored details as they are, so editing a trip never saves page-only fields back.
-    const t = { ...tpCleanDetails(row.details), id: row.id, org: row.org_name, organizerId: row.organizer_id, status: row.status || "published", archived_at: row.archived_at || null, createdAt: row.created_at || null, saved: row.details, departures: {}, sampleBooked: {}, dateStatus: {}, capacity: {} };
+    const t = { ...tpCleanDetails(row.details), id: row.id, org: row.org_name, organizerId: row.organizer_id, status: row.status || "published", archived_at: row.archived_at || null, createdAt: row.created_at || null, saved: row.details, departures: {}, sampleBooked: {}, dateStatus: {}, trailClosed: {}, capacity: {} };
     for (const s of (c.slots || []).filter(s => s.trip_id === row.id)) {
-      t.departures[s.date] = s.status === "open" ? s.left_count : 0;
+      t.departures[s.date] = s.status === "open" && !s.trailClosed ? s.left_count : 0;
+      if (s.trailClosed) t.trailClosed[s.date] = s.trailClosed;
       t.sampleBooked[s.date] = s.sample_booked || 0;
       t.dateStatus[s.date] = s.status;
       t.capacity[s.date] = s.capacity || t.group;
@@ -117,16 +118,18 @@ TP.sync = async function ({ reload = true } = {}) {
   if (!TP.online) return;
   const startGen = TP.authGen;
   const before = JSON.stringify([tpReadCache().trips, tpReadCache().slots, tpReadCache().reviews, localStorage.getItem(TP_USER_KEY), localStorage.getItem(TP_BOOKINGS_KEY)]);
-  const [{ data: trips, error: e1 }, { data: slots, error: e2 }, { data: deps }, { data: reviews }, { data: settings }] = await Promise.all([
+  const [{ data: trips, error: e1 }, { data: slots, error: e2 }, { data: deps }, { data: reviews }, { data: settings }, { data: closures }] = await Promise.all([
     TP.db.from("trips").select("*").order("created_at"),   // status: draft / published / archived (TP-053)
     TP.db.rpc("all_slots"),
     TP.db.from("departures").select("trip_id, date, sample_booked, capacity"),
     TP.db.rpc("all_reviews"),
     TP.db.from("app_settings").select("key, value"),   // rule numbers shared with the database (holds, details cut-off)
+    TP.db.rpc("closed_departures"),   // dates on a closed mountain (TP-041); an older database has none
   ]);
   if (e1 || e2) { console.warn("TrailPeak: couldn't load trips", e1 || e2); if (TP.firstSync) tpShowOffline(true); return; }
   const dep = Object.fromEntries((deps || []).map(d => [d.trip_id + "|" + d.date, d]));
-  tpWriteCache({ trips, slots: slots.map(s => ({ ...s, sample_booked: dep[s.trip_id + "|" + s.date]?.sample_booked || 0, capacity: dep[s.trip_id + "|" + s.date]?.capacity })),
+  const shut = Object.fromEntries((closures || []).map(c => [c.trip_id + "|" + c.date, { mountain: c.mountain, until: c.closed_until, source: c.source, reason: c.reason, checkedAt: c.checked_at }]));
+  tpWriteCache({ trips, slots: slots.map(s => ({ ...s, trailClosed: shut[s.trip_id + "|" + s.date] || null, sample_booked: dep[s.trip_id + "|" + s.date]?.sample_booked || 0, capacity: dep[s.trip_id + "|" + s.date]?.capacity })),
     reviews: (reviews || []).map(r => ({ tripId: r.trip_id, name: r.display_name, date: r.created_at.slice(0, 10), stars: r.stars, text: r.body })),
     settings: Object.fromEntries((settings || []).map(r => [r.key, Number(r.value)])), at: Date.now() });
 

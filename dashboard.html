@@ -433,7 +433,7 @@ async function start() {
     const status = t.dateStatus?.[date] === "open" ? "open" : (t.dateStatus?.[date] || "open");
     // Expired DP holds (TP-011) no longer use slots: listed apart, with Rebook for late payers.
     const expired = bookings.filter(b => !b.source && dpState(b, 0) === "expired");
-    state[t.id + "|" + date] = { trip: t, date, cap: t.capacity?.[date] || t.group, held: t.sampleBooked?.[date] || 0, status,
+    state[t.id + "|" + date] = { trip: t, date, cap: t.capacity?.[date] || t.group, held: t.sampleBooked?.[date] || 0, status, trailClosed: t.trailClosed?.[date],
       bookings: bookings.filter(b => !expired.includes(b)), expired, note: "",
       outsideCancelled: outside.filter(o => o.trip_id === t.id && o.date === date && o.status === "cancelled") };
   }));
@@ -525,6 +525,7 @@ async function start() {
               <p id="c-${k.replace(/\W/g, "")}"><strong>Cancel ${nice(s.date)}?</strong> ${cancelEffect(s)}${s.bookings.length ? " Joiners see it in My trips. Text messages aren't connected yet, so tell them yourself too." : ""} A cancelled date can't be reopened.</p>
               <div class="actions"><button type="button" class="btn btn-danger label-caps" data-confirm="${k}">Cancel this date</button><button type="button" class="btn btn-secondary label-caps" data-keep="${k}">Keep the date</button></div>
             </div>` : ""}
+          ${closureLine(s)}
           ${reconLine(s)}
           ${s.error ? `<p class="error"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span>${esc(s.error)}</span></p>` : ""}
           ${s.note ? `<p class="note-line">${esc(s.note)}</p>` : ""}
@@ -725,6 +726,13 @@ async function start() {
   // fixes are logged too. The log is append-only and never blocks bookings.
   const CHECK_KINDS = { reconciled: "Reconciliation check", overbooking: "Overbooking", correction: "Manual correction", other: "Other incident" };
   const logOf = s => (checks || []).filter(c => c.trip_id === s.trip.id && String(c.date).slice(0, 10) === s.date);
+  // A mountain TrailPeak recorded as closed (TP-041, ADR-019). The database already refuses new
+  // bookings; what happens to the people booked stays the organizer's decision.
+  function closureLine(s) {
+    if (!s.trailClosed || s.status === "cancelled" || statusOf(s) === "completed") return "";
+    const n = bookedOf(s);
+    return `<p class="note-line recon-line"><span class="tag-overdue">Trail closed</span> ${esc(closureText(s.trailClosed))} New bookings are blocked.${n ? ` ${plural(n, "joiner is", "joiners are")} booked: use Cancel for weather, or wait if it may reopen.` : ""}</p>`;
+  }
   function reconLine(s) {
     if (checks === null || s.status === "cancelled") return "";
     const last = logOf(s).filter(c => c.kind === "reconciled").at(-1), st = statusOf(s), due = isoAddDays(s.date, -2);
@@ -782,6 +790,10 @@ async function start() {
     if (!s.adding) { $("out-panel").innerHTML = ""; return; }
     if (!open) {
       $("out-panel").innerHTML = `<div class="out-form" role="status"><p><strong>You can't add a booking to ${nice(s.date)}.</strong> It's ${DATE_STATES[statusOf(s)].toLowerCase()}${statusOf(s) === "closed" ? ": reopen it first" : statusOf(s) === "full" ? ": change its slots first" : ""}.</p></div>`;
+      return;
+    }
+    if (s.trailClosed) {
+      $("out-panel").innerHTML = `<div class="out-form" role="status"><p><strong>You can't add a booking to ${nice(s.date)}.</strong> ${esc(closureText(s.trailClosed))}</p></div>`;
       return;
     }
     const v = s.draft || {};
@@ -1209,7 +1221,8 @@ async function start() {
     err.hidden = !msg; err.querySelector("span").textContent = msg;
     if (msg) return;
     try { await TP.addDate(id, date, slots); } catch (e2) { err.hidden = false; err.querySelector("span").textContent = e2.message; return; }
-    state[id + "|" + date] = { trip, date, cap: slots, status: "open", bookings: [], note: "New date: joiners can book it now." };
+    state[id + "|" + date] = { trip, date, cap: slots, status: "open", bookings: [], trailClosed: tripById(id)?.trailClosed?.[date] };
+    state[id + "|" + date].note = state[id + "|" + date].trailClosed ? "New date added. It opens for booking when the mountain does." : "New date: joiners can book it now.";
     renderAll(); $("nd-" + id).focus(); say(`${nice(date)} added with ${slots} open slots.`);
   });
 

@@ -20,7 +20,8 @@ await db.exec(`create role anon nologin; create role authenticated nologin; crea
   create schema auth; create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;`);
-await migrate(db);
+// Only 0001 here: the next step pastes it a second time, and later files are meant to run once.
+await migrate(db, { upTo: "0001" });
 check("Migrations build the database", true);
 
 // Upgrade path: a project from before #93 has neither column; pasting 0001 adds them.

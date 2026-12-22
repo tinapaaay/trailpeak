@@ -772,6 +772,116 @@ end $$;
 
 
 --
+-- Name: close_mountain(text, date, date, text, text, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.close_mountain(p_mountain text, p_from date, p_until date, p_source text, p_approver text, p_reason text DEFAULT NULL::text, p_checked_at timestamp with time zone DEFAULT now()) RETURNS TABLE(result text, trip text, organizer text, date date, joiners integer)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare c public.mountain_closures; k text := public.mountain_key(p_mountain);
+begin
+  if k = '' then raise exception 'Name the mountain, for example ''Mt. Pulag''.'; end if;
+  if p_from is null then raise exception 'Add the first closed day (p_from).'; end if;
+  if p_until < p_from then raise exception 'The last closed day is before the first one.'; end if;
+  if coalesce(trim(p_source), '') = '' then raise exception 'Say where the closure was announced (p_source), for example ''Mt. Pulag NP Facebook page''.'; end if;
+  if coalesce(trim(p_approver), '') = '' then raise exception 'Add p_approver => ''your name'' so the closure is on record.'; end if;
+  if p_checked_at is null or p_checked_at > now() then raise exception 'The check time can''t be empty or in the future.'; end if;
+  insert into public.mountain_closures (mountain, starts_on, ends_on, source, reason, checked_at, recorded_by)
+  values (left(trim(p_mountain), 100), p_from, p_until, left(trim(p_source), 200), nullif(left(trim(coalesce(p_reason, '')), 200), ''), p_checked_at, left(trim(p_approver), 80))
+  returning * into c;
+  -- Wait for any booking being made right now on these dates (ADR-009 locks the date first), so it
+  -- is counted below; one that starts after this waits for the closure and is refused.
+  perform 1 from public.departures d join public.trips t on t.id = d.trip_id
+    where public.closure_covers(c.mountain, t.details ->> 'title') and d.date >= p_from and (p_until is null or d.date <= p_until)
+    order by d.trip_id, d.date for update of d;
+  insert into public.organizer_activity (organizer_id, trip_id, date, kind, summary)
+  select t.organizer_id, t.id, d.date, 'trail_closed',
+         c.mountain || ' is closed on ' || to_char(d.date, 'Dy, Mon FMDD') || ' (source: ' || c.source || '). New bookings are blocked.'
+         || case when public.seats_taken(t.id, d.date) > 0 then ' People are booked: cancel the date for weather, or wait if it may reopen.' else '' end
+    from public.departures d join public.trips t on t.id = d.trip_id
+   where t.organizer_id is not null and d.status <> 'cancelled' and d.date >= public.ph_today()
+     and exists (select 1 from public.closure_on(t.id, d.date) x where x.id = c.id);
+  return query
+    select case when public.closure_covers(c.mountain, t.details ->> 'title') then 'closed' else 'similar name, NOT closed' end,
+           t.details ->> 'title', t.org_name, d.date, public.seats_taken(t.id, d.date)
+      from public.departures d join public.trips t on t.id = d.trip_id
+     where t.organizer_id is not null and d.status <> 'cancelled' and d.date >= greatest(p_from, public.ph_today()) and (p_until is null or d.date <= p_until)
+       and (public.closure_covers(c.mountain, t.details ->> 'title')
+         or ' ' || public.mountain_key(t.details ->> 'title') || ' ' like '% ' || split_part(k, ' ', 1) || ' %')
+     order by 1, 4, 2;
+end $$;
+
+
+--
+-- Name: closed_departures(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.closed_departures() RETURNS TABLE(trip_id text, date date, mountain text, closed_until date, source text, reason text, checked_at timestamp with time zone)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select d.trip_id, d.date, c.mountain, least(c.ends_on, c.reopened_from - 1), c.source, c.reason, c.checked_at
+    from public.departures d join public.trips t on t.id = d.trip_id
+    cross join lateral public.closure_on(d.trip_id, d.date) c
+   where d.date >= public.ph_today() and d.status <> 'cancelled'
+     and ((t.published and t.status = 'published') or t.organizer_id = auth.uid() or public.has_booking_on(t.id));
+$$;
+
+
+--
+-- Name: closure_covers(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.closure_covers(p_closed text, p_title text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select public.mountain_key(p_title) = public.mountain_key(p_closed)
+      or starts_with(public.mountain_key(p_title), public.mountain_key(p_closed) || ' via ');
+$$;
+
+
+--
+-- Name: mountain_closures; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.mountain_closures (
+    id bigint NOT NULL,
+    mountain text NOT NULL,
+    starts_on date NOT NULL,
+    ends_on date,
+    source text NOT NULL,
+    reason text,
+    checked_at timestamp with time zone DEFAULT now() NOT NULL,
+    recorded_by text NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    reopened_from date,
+    reopen_source text,
+    reopened_by text,
+    reopened_at timestamp with time zone,
+    CONSTRAINT mountain_closures_dates CHECK (((ends_on IS NULL) OR (ends_on >= starts_on)))
+);
+
+
+--
+-- Name: closure_on(text, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.closure_on(p_trip text, p_date date) RETURNS SETOF public.mountain_closures
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select c.* from public.mountain_closures c join public.trips t on t.id = p_trip
+   where public.closure_covers(c.mountain, t.details ->> 'title')
+     and p_date >= c.starts_on and (c.ends_on is null or p_date <= c.ends_on)
+     and (c.reopened_from is null or p_date < c.reopened_from)
+   order by least(c.ends_on, c.reopened_from - 1) desc nulls first, c.id desc
+   limit 1;
+$$;
+
+
+--
 -- Name: derived_payment_status(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -958,6 +1068,29 @@ begin
           new.capacity, taken, case when taken = 1 then 'is' else 'are' end, taken using errcode = '23514';
       end if;
     end if;
+  end if;
+  return new;
+end $$;
+
+
+--
+-- Name: guard_mountain_closure(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.guard_mountain_closure() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare c public.mountain_closures;
+begin
+  if new.status <> 'confirmed' then return new; end if;
+  if tg_op = 'UPDATE' and new.date = old.date and new.trip_id = old.trip_id and new.size <= old.size and old.status = 'confirmed' then
+    return new;
+  end if;
+  select * into c from public.closure_on(new.trip_id, new.date);
+  if found then
+    raise exception '% is closed on % (source: %), so no one can be added to this date.',
+      c.mountain, to_char(new.date, 'Dy, Mon FMDD'), c.source;
   end if;
   return new;
 end $$;
@@ -1340,6 +1473,18 @@ $$;
 
 
 --
+-- Name: mountain_key(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mountain_key(p_name text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $_$
+  select trim(regexp_replace(trim(regexp_replace(lower(coalesce(p_name, '')), '[^[:alnum:]]+', ' ', 'g')), '^(mt|mount)( |$)', ''));
+$_$;
+
+
+--
 -- Name: move_booking(text, date); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1680,6 +1825,39 @@ begin
      where ref = p_ref returning * into b;
   end if;
   return b;
+end $$;
+
+
+--
+-- Name: reopen_mountain(bigint, text, text, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.reopen_mountain(p_closure bigint, p_source text, p_approver text, p_from date DEFAULT NULL::date) RETURNS public.mountain_closures
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare c public.mountain_closures; f date := coalesce(p_from, public.ph_today());
+begin
+  if coalesce(trim(p_source), '') = '' then raise exception 'Say where the reopening was announced (p_source).'; end if;
+  if coalesce(trim(p_approver), '') = '' then raise exception 'Add p_approver => ''your name'' so the reopening is on record.'; end if;
+  select * into c from public.mountain_closures where id = p_closure for update;
+  if not found then raise exception 'No closure with id %. See: select * from mountain_closures;', p_closure; end if;
+  if c.reopened_from is not null then raise exception 'Closure % was already reopened from %. If the mountain closed again, record a new closure.', c.id, c.reopened_from; end if;
+  if c.ends_on < f then raise exception 'Closure % already ends on %, before that day.', c.id, c.ends_on; end if;
+  -- Dates shut before the change; the ones no longer shut after it are what this reopens.
+  create temp table reopening on commit drop as
+    select d.trip_id, d.date from public.departures d
+     where d.date >= greatest(f, public.ph_today()) and d.status <> 'cancelled'
+       and exists (select 1 from public.closure_on(d.trip_id, d.date));
+  update public.mountain_closures set reopened_from = f, reopen_source = left(trim(p_source), 200), reopened_by = left(trim(p_approver), 80), reopened_at = now()
+   where id = c.id returning * into c;
+  insert into public.organizer_activity (organizer_id, trip_id, date, kind, summary)
+  select t.organizer_id, t.id, r.date, 'trail_reopened',
+         c.mountain || ' is open again on ' || to_char(r.date, 'Dy, Mon FMDD') || ' (source: ' || c.reopen_source || '). Joiners can book this date if you have it open.'
+    from reopening r join public.trips t on t.id = r.trip_id
+   where t.organizer_id is not null and not exists (select 1 from public.closure_on(r.trip_id, r.date));
+  drop table reopening;
+  return c;
 end $$;
 
 
@@ -2142,6 +2320,20 @@ ALTER TABLE public.joiner_activity ALTER COLUMN id ADD GENERATED ALWAYS AS IDENT
 
 
 --
+-- Name: mountain_closures_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.mountain_closures ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.mountain_closures_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: organizer_activity; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2155,7 +2347,7 @@ CREATE TABLE public.organizer_activity (
     summary text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     read_at timestamp with time zone,
-    CONSTRAINT organizer_activity_kind_check CHECK ((kind = ANY (ARRAY['booked'::text, 'cancelled'::text, 'moved'::text, 'dp_sent'::text, 'reminder'::text, 'expired'::text, 'rebooked'::text, 'details_overdue'::text, 'released'::text])))
+    CONSTRAINT organizer_activity_kind_check CHECK ((kind = ANY (ARRAY['booked'::text, 'cancelled'::text, 'moved'::text, 'dp_sent'::text, 'reminder'::text, 'expired'::text, 'rebooked'::text, 'details_overdue'::text, 'released'::text, 'trail_closed'::text, 'trail_reopened'::text])))
 );
 
 
@@ -2569,6 +2761,14 @@ ALTER TABLE ONLY public.joiner_activity
 
 
 --
+-- Name: mountain_closures mountain_closures_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.mountain_closures
+    ADD CONSTRAINT mountain_closures_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: organizer_activity organizer_activity_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2752,6 +2952,20 @@ CREATE TRIGGER guard_booking_trip BEFORE INSERT ON public.bookings FOR EACH ROW 
 --
 
 CREATE TRIGGER guard_departure BEFORE UPDATE ON public.departures FOR EACH ROW EXECUTE FUNCTION public.guard_departure();
+
+
+--
+-- Name: bookings guard_mountain_closure; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER guard_mountain_closure BEFORE INSERT OR UPDATE ON public.bookings FOR EACH ROW EXECUTE FUNCTION public.guard_mountain_closure();
+
+
+--
+-- Name: outside_bookings guard_mountain_closure; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER guard_mountain_closure BEFORE INSERT OR UPDATE ON public.outside_bookings FOR EACH ROW EXECUTE FUNCTION public.guard_mountain_closure();
 
 
 --
@@ -3250,6 +3464,12 @@ ALTER TABLE public.dp_reference_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.joiner_activity ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: mountain_closures; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.mountain_closures ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: organizer_activity; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -3525,6 +3745,37 @@ REVOKE ALL ON FUNCTION public.clear_old_joiner_updates() FROM PUBLIC;
 
 
 --
+-- Name: FUNCTION close_mountain(p_mountain text, p_from date, p_until date, p_source text, p_approver text, p_reason text, p_checked_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.close_mountain(p_mountain text, p_from date, p_until date, p_source text, p_approver text, p_reason text, p_checked_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.close_mountain(p_mountain text, p_from date, p_until date, p_source text, p_approver text, p_reason text, p_checked_at timestamp with time zone) TO service_role;
+
+
+--
+-- Name: FUNCTION closed_departures(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.closed_departures() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.closed_departures() TO anon;
+GRANT ALL ON FUNCTION public.closed_departures() TO authenticated;
+
+
+--
+-- Name: FUNCTION closure_covers(p_closed text, p_title text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.closure_covers(p_closed text, p_title text) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION closure_on(p_trip text, p_date date); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.closure_on(p_trip text, p_date date) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION derived_payment_status(p_ref text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -3590,6 +3841,13 @@ REVOKE ALL ON FUNCTION public.guard_booking_trip() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION public.guard_departure() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION guard_mountain_closure(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.guard_mountain_closure() FROM PUBLIC;
 
 
 --
@@ -3691,6 +3949,13 @@ GRANT ALL ON FUNCTION public.missing_details_text(p_missing jsonb) TO authentica
 
 
 --
+-- Name: FUNCTION mountain_key(p_name text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mountain_key(p_name text) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION move_booking(p_ref text, p_new_date date); Type: ACL; Schema: public; Owner: -
 --
 
@@ -3781,6 +4046,14 @@ GRANT ALL ON FUNCTION public.record_dp_receipt(p_request uuid, p_booking text, p
 
 REVOKE ALL ON FUNCTION public.release_overdue_booking(p_ref text, p_reason text, p_whole boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.release_overdue_booking(p_ref text, p_reason text, p_whole boolean) TO authenticated;
+
+
+--
+-- Name: FUNCTION reopen_mountain(p_closure bigint, p_source text, p_approver text, p_from date); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.reopen_mountain(p_closure bigint, p_source text, p_approver text, p_from date) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.reopen_mountain(p_closure bigint, p_source text, p_approver text, p_from date) TO service_role;
 
 
 --
