@@ -89,7 +89,7 @@ const server=http.createServer(async(req,res)=>{try{
   const task=async()=>{await db.exec('set role authenticated');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[q.user]);try{
    let result;
    if(q.name){
-    if(!['all_slots','all_reviews','organizer_bookings','record_dp_receipt','mark_activity_read','mark_joiner_activity_read','send_dp_reference','expire_holds','rebook_expired','edit_outside_booking','cancel_outside_booking','my_booking_contacts','organizer_overdue','release_overdue_booking','log_departure_check','log_event','add_outside_booking','cancel_booking','move_booking','update_booking_details','add_review','whos_going'].includes(q.name))throw Error('Unexpected fixture RPC '+q.name);
+    if(!['all_slots','closed_departures','all_reviews','organizer_bookings','record_dp_receipt','mark_activity_read','mark_joiner_activity_read','send_dp_reference','expire_holds','rebook_expired','edit_outside_booking','cancel_outside_booking','my_booking_contacts','organizer_overdue','release_overdue_booking','log_departure_check','log_event','add_outside_booking','cancel_booking','move_booking','update_booking_details','add_review','whos_going'].includes(q.name))throw Error('Unexpected fixture RPC '+q.name);
     const args=Object.entries(q.args||{});result=await db.query(`select * from ${q.name}(${args.map(([k],i)=>k+'=> $'+(i+1)).join(',')})`,args.map(([,v])=>v));
    }else if(q.insert){
     // Publishing a trip (TP-071 test): the trip row, then its dates. Row-level security still applies.

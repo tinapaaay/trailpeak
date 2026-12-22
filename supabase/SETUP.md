@@ -296,6 +296,34 @@ from departure_checks order by date, id;
 ```
 
 
+## Closed mountains (TP-041, ADR-019)
+
+When a park, DENR office or LGU closes a mountain, record it once here and TrailPeak blocks new bookings on every trip there. Only the TrailPeak owner can, in the SQL editor. The organizers' own checks two days before each trip (above) stay as they are.
+
+**Close.** Name, first closed day, last closed day (`null` if they didn't say), where it was announced, your name, and the reason if you have one:
+```sql
+select * from close_mountain('Mt. Pulag', '2027-01-10', '2027-01-31', 'Mt. Pulag NP Facebook page', 'Christine', 'Trail recovery');
+```
+Read the list it returns:
+- **closed**: these dates no longer take bookings. `joiners` is how many people are already booked; their organizer gets an Activity item.
+- **similar name, NOT closed**: the title didn't match. If it's the same mountain, close it again with that trip's exact title.
+- **Nothing listed**: no upcoming date matches, or the name is spelled differently. Trips posted later under that name are still covered.
+
+"Mt. Pulag" covers "Mt. Pulag via Akiki" and every other "via" trail. To close one trail only, use its full title.
+
+Existing bookings stay as they are. The organizer decides: **Cancel for weather** (joiners' recorded DPs are marked for refund) or wait.
+
+**A season that closes every year** (for example a dry-season closure): record it with its dates ahead of time. Record it again each year from that year's notice.
+
+**Reopen early.** Find the closure's `id`, then say where the reopening was announced:
+```sql
+select id, mountain, starts_on, ends_on, source, checked_at, recorded_by, reopened_from from mountain_closures order by id desc;
+select * from reopen_mountain(3, 'Mt. Pulag NP Facebook page', 'Christine');                 -- open from today
+select * from reopen_mountain(3, 'Mt. Pulag NP Facebook page', 'Christine', '2027-01-20');   -- open from that day
+```
+If another closure still covers a date, that date stays shut. Nothing is deleted: made a mistake? Reopen it from its first day, then record the right one. A closure with a last day ends by itself.
+
+
 ## Drafts and archived trips (TP-053, ADR-011)
 
 A trip is a **draft** (only its organizer sees it), **published** (public), or **archived** (retired). The database decides who sees what, so a direct API call gets the same answer as the website:

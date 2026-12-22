@@ -321,6 +321,39 @@ try {
       is(await joiner.locator("h1").innerText(), title, "heading"); is(await focused(joiner), "main", "focus");
     });
   }
+  // ---- Data that arrives while someone is already using the page
+  const slowSlots = (p, ms) => p.route("**/test-api", async r => { if (/"all_slots"/.test(r.request().postData() || "")) await new Promise(ok => setTimeout(ok, ms)); await r.continue().catch(() => {}); });
+  await step("First visit on a slow signal: typing a search early keeps it, and the trips still arrive", async () => {
+    for (const [typed, shows] of [["batangas", ".card"], ["nowhere", ".empty"]]) {
+      const p = await open({ query: J, warm: false, width: 375 });
+      await slowSlots(p, 1500);
+      await p.goto(`${base}/index.html${J}`); await p.getByText("Loading trips…").waitFor();
+      await p.locator("#where").fill(typed);
+      await p.locator(shows).waitFor({ timeout: 8000 }); await settle(p);
+      is(await p.locator("#where").inputValue(), typed, "typed search");
+      is(await focused(p), "where", "focus");
+      is(await p.locator("#grid").getAttribute("aria-busy"), null, "still marked as loading");
+    }
+  });
+  await step("First visit, trips arrive before the page's own script: they still show", async () => {
+    const p = await open({ query: J, warm: false });
+    await p.route("**/cards.js", async r => { await new Promise(ok => setTimeout(ok, 2500)); await r.continue(); });
+    await p.goto(`${base}/index.html${J}`, { waitUntil: "commit" });
+    await p.locator("#where").fill("batangas");
+    await p.locator(".card").waitFor({ timeout: 8000 });
+  });
+  await step("Dashboard: an open Cancel date question stays when new data arrives", async () => {
+    const p = await open();
+    await p.goto(`${base}/dashboard.html`); await p.locator(`[data-cancel="${K}"]`).waitFor(); await settle(p);
+    // An old saved copy, so the refresh finds changes.
+    await p.evaluate(() => { const c = JSON.parse(localStorage.getItem("trailpeak.cache.v1")); c.settings = {}; c.reviews = [{ tripId: "gone", stars: 5 }]; localStorage.setItem("trailpeak.cache.v1", JSON.stringify(c)); });
+    await slowSlots(p, 1000);
+    await p.goto(`${base}/dashboard.html`);
+    await p.locator(`[data-cancel="${K}"]`).click(); await p.locator(".confirm").waitFor();
+    await p.waitForTimeout(3000);
+    is(await p.locator(".confirm").count(), 1, "question still open");
+  });
+
   // ---- Post a trip offers only what is saved
   await step("Post a trip: no photo picker or own policy, and the standard policy is listed", async () => {
     for (const q of ["", "?edit=receipt-test"]) {
@@ -333,6 +366,45 @@ try {
   await step("FAQ doesn't promise an organizer's own policy", async () => {
     await org.goto(`${base}/faq.html`);
     if (/own policy/i.test(await org.locator("main").innerText())) throw new Error("still mentions it");
+  });
+  // ---- A closed mountain (TP-041). The made-up closure covers the date people are booked on.
+  const shutRow = { trip_id: "receipt-test", date: "2099-01-01", mountain: "Mt. Test", closed_until: "2099-01-31", source: "Park <b>page</b>", reason: "Trail recovery", checked_at: "2026-12-20T01:00:00Z" };
+  const closed = q => q.name === "closed_departures" ? { data: [shutRow], error: null } : undefined;
+  const says = /Mt\. Test is closed through Jan 31, 2099: Trail recovery \(source: Park <b>page<\/b>, checked Dec 20/;
+  const shutJ = await open({ query: J, answer: closed });
+  await step("Closed mountain: the trip page says so and that date can't be picked", async () => {
+    await shutJ.goto(`${base}/trip.html${J}#receipt-test`); await settle(shutJ);
+    has(await shutJ.locator("#closure").innerText(), says, "notice");
+    while (await shutJ.locator("#prev-month").getAttribute("aria-disabled") !== "true") await shutJ.locator("#prev-month").click();
+    const day = shutJ.locator('.day.closed[aria-label*="Jan 1, 2099"]');
+    is(await day.isDisabled(), true, "date switched off"); has(await day.getAttribute("aria-label"), /Mt\. Test is closed/, "label");
+    is(await shutJ.locator('.day.open[data-date="2099-01-01"]').count(), 0, "bookable");
+  });
+  await step("Closed mountain: a saved Reserve link explains why", async () => {
+    await shutJ.evaluate(() => setPending({ tripId: "receipt-test", date: "2099-01-01", size: 1, pickup: 0 }));
+    await shutJ.goto(`${base}/reserve.html${J}`); await settle(shutJ);
+    is(await shutJ.locator("#missing h1").innerText(), "The mountain is closed on that date", "heading");
+    has(await shutJ.locator("#missing .lead").innerText(), says, "reason"); is(await shutJ.locator("#reserve").isVisible(), false, "form");
+  });
+  await step("Closed mountain: My trips tells the booked joiner their booking stands", async () => {
+    await shutJ.goto(`${base}/mytrips.html${J}`); await settle(shutJ);
+    const lines = shutJ.locator(".due", { hasText: "Trail closure." });
+    if (!await lines.count()) throw new Error("no closure line");
+    has(await lines.first().innerText(), says, "line"); has(await lines.first().innerText(), /still in place/, "line");
+  });
+  const shutO = await open({ answer: closed });
+  await step("Closed mountain: the dashboard flags the date and won't open the outside-booking form", async () => {
+    await shutO.goto(`${base}/dashboard.html`); await settle(shutO);
+    const row = shutO.locator('.date-row[data-key="receipt-test|2099-01-01"]');
+    has(await row.innerText(), says, "row"); has(await row.innerText(), /booked: use Cancel for weather/, "row");
+    is(await shutO.locator(".date-row", { hasText: "Trail closed" }).count(), 1, "flagged dates");
+    await row.locator("[data-view]").click(); await shutO.locator("#add-out").click();
+    has(await shutO.locator("#out-panel").innerText(), says, "panel"); is(await shutO.locator("#out-form").count(), 0, "form");
+  });
+  const older = await open({ query: J, answer: q => q.name === "closed_departures" ? { data: null, error: { message: "Could not find the function" } } : undefined });
+  await step("A database without closures yet: pages still load and dates are bookable", async () => {
+    await older.goto(`${base}/trip.html${J}#receipt-test`); await settle(older);
+    is(await older.locator("#closure").isVisible(), false, "notice"); is(await older.locator("#reserve").isVisible(), true, "reserve");
   });
 } catch (e) { fail++; console.error("FAIL", e.message.split("\n")[0]); }
 finally { await browser?.close(); server.kill(); }
