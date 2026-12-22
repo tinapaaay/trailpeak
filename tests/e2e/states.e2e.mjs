@@ -110,6 +110,35 @@ try {
     }
   });
 
+  await step("Search: Pick-up finds places typed with extra detail, and lists places it didn't know", async () => {
+    // Three trips made from the fixture's own, each with pick-ups as an organizer might type them.
+    const typed = { a: ["cubao, near the bus terminals", "SM Fairview"], b: ["Cubaoville", "sm fairview "], c: ["<b>Tagaytay</b> Rotonda, beside the very long name of a petrol station"] };
+    let rows, slots;
+    const p = await open({ query: J, warm: false });
+    await p.route("**/test-api", async r => {
+      const q = JSON.parse(r.request().postData() || "{}");
+      if (q.table !== "trips" && q.name !== "all_slots") return r.continue();
+      const res = await (await r.fetch()).json();
+      if (q.table === "trips") rows = res.data.find(t => t.id === "receipt-test"); else slots = res.data.find(s => s.trip_id === "receipt-test" && s.date.startsWith("2099-01-01"));
+      const base = q.table === "trips" ? rows : slots;
+      await r.fulfill({ json: { ...res, data: Object.entries(typed).map(([id, places]) => q.table === "trips"
+        ? { ...base, id, details: { ...base.details, title: "Trip " + id, pickups: places.map(place => ({ place, time: "2:00 AM" })) } } : { ...base, trip_id: id }) } });
+    });
+    await p.goto(`${base}/index.html${J}`); await p.locator(".card").nth(2).waitFor(); await settle(p);
+    const shown = async option => { await p.locator("#pickup").selectOption(option); return (await p.locator(".card-title").allInnerTexts()).sort().join(); };
+    is(await shown("Cubao"), "Trip a", "Cubao");
+    is(await shown("MOA"), "", "MOA");
+    is(await shown("SM Fairview"), "Trip a,Trip b", "SM Fairview");
+    const labels = await p.locator("#pickup option").allInnerTexts();
+    is(labels.filter(l => /fairview/i.test(l)).length, 1, "SM Fairview listed");
+    is(labels.filter(l => /near the bus/i.test(l)).length, 0, "Cubao listed again with its detail");
+    is(await shown(labels.find(l => /Tagaytay/.test(l))), "Trip c", "the place with HTML in its name");
+    for (const width of [375, 768, 1280]) {
+      await p.setViewportSize({ width, height: 900 });
+      is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `sideways scrolling at ${width}px`);
+    }
+  });
+
   // ---- Trip page with a keyboard
   await step("Trip: focus stays on + and the month arrow at their limits", async () => {
     await joiner.goto(`${base}/trip.html${J}#receipt-test`); await settle(joiner);

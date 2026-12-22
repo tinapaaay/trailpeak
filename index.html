@@ -152,6 +152,26 @@ function hasUpcoming(list, todayIso) {
   return list.some(t => t.departures.some(([d]) => d >= todayIso));
 }
 
+// Organizers type pick-ups freely ("Cubao, near the bus terminals"), so a choice matches when its
+// words appear in the place, whatever the capitals. Whole words only: "Cubao" isn't "Cubaoville".
+function atPickup(place, choice) {
+  const words = s => ` ${String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  return words(choice).trim() !== "" && words(place).includes(words(choice));
+}
+// The menu starts with the usual meeting points. Places on upcoming trips that none of them cover
+// are added, so every pick-up can be searched. new Option() sets text, never HTML.
+function addPickupChoices() {
+  const menu = document.getElementById("pickup"), known = [...menu.options].map(o => o.value).filter(Boolean);
+  const places = tours.filter(t => hasUpcoming([t], iso(today))).flatMap(t => t.pickups).map(p => String(p ?? "").trim()).filter(Boolean);
+  // Shortest first, so "SM Fairview" also covers "SM Fairview, north gate".
+  const added = [];
+  for (const place of places.sort((a, b) => a.length - b.length)) {
+    if (![...known, ...added].some(k => atPickup(place, k))) added.push(place);
+  }
+  added.sort((a, b) => a.localeCompare(b)).forEach(place => menu.add(new Option(place, place)));
+}
+addPickupChoices();
+
 // Search: a trip shows if it has a departure that matches the date, group size and pick-up.
 const grid = document.getElementById("grid");
 const count = document.getElementById("count");
@@ -174,7 +194,7 @@ function render() {
     if (level !== "all" && t.level !== level) continue;
     if (kind && t.kind !== kind) continue;
     if (where && !(t.title + " " + t.place).toLowerCase().includes(where)) continue;
-    if (pickup && !t.pickups.includes(pickup)) continue;
+    if (pickup && !t.pickups.some(p => atPickup(p, pickup))) continue;
     const dep = t.departures.find(([d, left]) => left >= size && d >= from && d <= to);
     if (dep) matches.push([t, dep]);
   }
