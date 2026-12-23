@@ -662,12 +662,22 @@ onPress("minus", () => { size--; update(); announce(); });
 onPress("plus", () => { size++; update(); announce(); });
 
 // Reserve: sign in first. Payment itself isn't built in this prototype.
-$("reserve").addEventListener("click", e => {
+let checking = false;
+$("reserve").addEventListener("click", async e => {
   e.preventDefault();
-  if (!isListed(T) || whyNot()) { $("reserve-note").focus?.(); return; }
+  if (checking || !isListed(T) || whyNot()) { $("reserve-note").focus?.(); return; }
   // Leaving for the next page: a background refresh that finishes now must not reload this one,
   // because that reload would cancel the move to reserve.html and the tap would be lost.
   TP.dirty = true;
+  // One last look at the slots before leaving. A slow or failed check doesn't hold anyone up for
+  // long: the database refuses a full or closed date anyway.
+  const wanted = size, note = $("reserve-note");
+  checking = chose = true; note.textContent = "Checking this date…";
+  await Promise.race([TP.refreshTrips(0).catch(() => false), new Promise(ok => setTimeout(ok, 2500))]);
+  checking = false;
+  if (whyNot()) { note.textContent = note.dataset.why = whyNot(); return; }
+  if (size < wanted) { note.textContent = `Only ${size} ${size === 1 ? "slot is" : "slots are"} left now. Tap Reserve again to go on with ${size}.`; return; }
+  note.textContent = "";
   const user = getUser();
   setPending({ tripId: T.id, date: picked, size, pickup: $("pickup").selectedIndex });
   if (!user) { rememberNext("reserve.html"); location.href = "signin.html"; return; }
@@ -725,6 +735,9 @@ renderStatic();
 if (picked) { buildCalendar(); update(); document.querySelector(".mobile-bar").hidden = false; } else noDates();
 // Fresh data may have been saved after trips.js read the old copy but before TP.onTrips existed.
 TP.onTrips();
+// And keep checking while the page is on screen. Coming back to the tab also checks (api.js), but
+// the browser doesn't always say so, for example with two windows side by side.
+setInterval(() => { if (document.visibilityState === "visible") TP.refreshTrips(15000).catch(() => { /* offline: try again later */ }); }, 5000);
 // The hash still identifies the trip; the query selects the section to read.
 if (new URLSearchParams(location.search).get("section") === "cancellation-policy") {
   // On a reload the browser would put back the old scroll position after this runs, measured
