@@ -723,6 +723,8 @@ TP.onTrips = () => {
 
 renderStatic();
 if (picked) { buildCalendar(); update(); document.querySelector(".mobile-bar").hidden = false; } else noDates();
+// Fresh data may have been saved after trips.js read the old copy but before TP.onTrips existed.
+TP.onTrips();
 // The hash still identifies the trip; the query selects the section to read.
 if (new URLSearchParams(location.search).get("section") === "cancellation-policy") {
   // On a reload the browser would put back the old scroll position after this runs, measured
