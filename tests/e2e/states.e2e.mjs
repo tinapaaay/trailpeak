@@ -434,6 +434,37 @@ try {
     is(await p.locator("#reserve-note").innerText(), "", "old reason"); is(await p.locator("#reserve").getAttribute("aria-disabled"), "false", "Reserve off");
     await p.locator("#reserve").click(); await p.waitForURL(/reserve\.html/);
   });
+  // The staging check for #46 failed here: the browser never said the visitor came back to the tab.
+  await step("Trip left on screen: a closure shows with no tab switch, focus or tap", async () => {
+    const { live, p } = await livePage();
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p); await toJan(p); await jan(p).click();
+    live.shut = true; await p.locator("#closure").waitFor({ timeout: 25000 });
+    is(await jan(p).count(), 0, "bookable"); is(await p.locator("#reserve").getAttribute("aria-disabled"), "true", "Reserve off");
+  });
+  await step("Trip: coming back from another window checks again", async () => {
+    const { live, p } = await livePage();
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p); live.shut = true; await p.waitForTimeout(3100);
+    await p.evaluate(() => window.dispatchEvent(new Event("focus"))); await p.locator("#closure").waitFor({ timeout: 3000 });
+  });
+  await step("Trip: Reserve checks the date first, and goes on when that check fails", async () => {
+    const { live, p } = await livePage();
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p); await toJan(p); await jan(p).click();
+    live.shut = true; await p.locator("#reserve").click(); await settle(p);
+    has(p.url(), /trip\.html/, "must stay"); has(await p.locator("#reserve-note").innerText(), /Mt\. Test is closed on this date/, "reason");
+    const b = await livePage();
+    await b.p.goto(`${base}/trip.html${J}#receipt-test`); await settle(b.p); await toJan(b.p); await jan(b.p).click();
+    b.live.hold = q => q.name === "all_slots" ? 9000 : 0; await b.p.locator("#reserve").click(); await b.p.waitForURL(/reserve\.html/, { timeout: 6000 });
+  });
+  await step("Trip: fewer slots left than chosen is said, not changed quietly", async () => {
+    const { p } = await livePage(); let left = null;
+    await p.route("**/test-api", async r => {
+      if (left === null || JSON.parse(r.request().postData() || "{}").name !== "all_slots") return r.fallback();
+      const a = await (await r.fetch()).json(); a.data = a.data.map(s => s.date === "2099-01-01" ? { ...s, left_count: left } : s); return r.fulfill({ json: a });
+    });
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p); await toJan(p); await jan(p).click(); await p.locator("#plus").click();
+    is(await p.locator("#size").innerText(), "2", "joiners"); left = 1; await p.locator("#reserve").click(); await settle(p);
+    has(p.url(), /trip\.html/, "must stay"); has(await p.locator("#reserve-note").innerText(), /Only 1 slot is left now/, "note");
+  });
   await step("Trip: a tap before fresh data arrives doesn't keep a closed date bookable", async () => {
     const { live, p } = await livePage(); live.shut = true; live.hold = () => 1000;
     await p.goto(`${base}/trip.html${J}#receipt-test`); await p.locator("#next-month").click(); await p.waitForTimeout(3500); await toJan(p);

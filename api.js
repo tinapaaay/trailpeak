@@ -113,6 +113,8 @@ function tpUser(p, email, unread = 0, authUser = null) {
 }
 
 // ---- Sync -----------------------------------------------------------------------------
+// Closed dates by "trip|date", in the shape pages use.
+const tpClosures = list => Object.fromEntries((list || []).map(c => [c.trip_id + "|" + c.date, { mountain: c.mountain, until: c.closed_until, source: c.source, reason: c.reason, checkedAt: c.checked_at }]));
 // Trips, dates, slots and closures: what everyone sees. Saved first, before the slower account
 // requests, so a page can show it straight away. Returns the trips, or null if they didn't load.
 async function tpLoadTrips() {
@@ -130,19 +132,28 @@ async function tpLoadTrips() {
   // worse than showing a reopened one as closed a little longer.
   if (e3) console.warn("TrailPeak: couldn't load closures", e3);
   const known = e3 ? Object.fromEntries((tpReadCache().slots || []).map(s => [s.trip_id + "|" + s.date, s.trailClosed])) : {};
-  const shut = e3 ? known : Object.fromEntries((closures || []).map(c => [c.trip_id + "|" + c.date, { mountain: c.mountain, until: c.closed_until, source: c.source, reason: c.reason, checkedAt: c.checked_at }]));
+  const shut = e3 ? known : tpClosures(closures);
   tpWriteCache({ trips, slots: slots.map(s => ({ ...s, trailClosed: shut[s.trip_id + "|" + s.date] || null, sample_booked: dep[s.trip_id + "|" + s.date]?.sample_booked || 0, capacity: dep[s.trip_id + "|" + s.date]?.capacity })),
     reviews: (reviews || []).map(r => ({ tripId: r.trip_id, name: r.display_name, date: r.created_at.slice(0, 10), stars: r.stars, text: r.body })),
     settings: Object.fromEntries((settings || []).map(r => [r.key, Number(r.value)])), at: Date.now() });
   TP.tripsAt = Date.now();
   return trips;
 }
-// An open page can go stale: someone books, a mountain closes. When the visitor comes back to it,
-// load the trips again, for pages that can show the change in place (TP.onTrips).
-TP.refreshTrips = async () => {
-  if (!TP.online || !TP.onTrips || Date.now() - (TP.tripsAt || 0) < 3000) return;
+// An open page can go stale: someone books, a mountain closes. This loads only slots and closures,
+// for pages that can show the change in place (TP.onTrips), unless they were loaded under `minAge` ms
+// ago. If either request fails, nothing changes. Returns true when the page was brought up to date.
+TP.refreshTrips = async (minAge = 3000) => {
+  if (!TP.online || !TP.onTrips || !tpReadCache().trips || Date.now() - (TP.tripsAt || 0) < minAge) return false;
   TP.tripsAt = Date.now();
-  if (await tpLoadTrips()) TP.onTrips();
+  const turn = TP.refreshTurn = (TP.refreshTurn || 0) + 1;
+  const [{ data: slots, error: e1 }, { data: closures, error: e2 }] = await Promise.all([TP.db.rpc("all_slots"), TP.db.rpc("closed_departures")]);
+  if (e1 || e2 || !slots) { console.warn("TrailPeak: couldn't refresh slots", e1 || e2); return false; }
+  if (turn !== TP.refreshTurn) return false;   // a newer check is on its way: don't put older slots back
+  const cache = tpReadCache(), shut = tpClosures(closures);
+  const known = Object.fromEntries((cache.slots || []).map(s => [s.trip_id + "|" + s.date, s]));
+  tpWriteCache({ ...cache, at: Date.now(), slots: slots.map(s => { const k = s.trip_id + "|" + s.date; return { ...known[k], ...s, trailClosed: shut[k] || null }; }) });
+  TP.onTrips();
+  return true;
 };
 
 // Fetch everything this person may see, save it, and reload once if it changed.
@@ -657,6 +668,7 @@ if (TP.online) {
   // Back on this tab, or on a page the browser kept from before (Back button): check the trips again.
   const back = () => { if (document.visibilityState === "visible") TP.refreshTrips().catch(e => console.warn("TrailPeak refresh failed", e)); };
   document.addEventListener("visibilitychange", back);
+  window.addEventListener("focus", back);   // back from another window: this tab was never hidden
   window.addEventListener("pageshow", e => { if (e.persisted) back(); });
 
   // Refresh in the background after the page has drawn.
