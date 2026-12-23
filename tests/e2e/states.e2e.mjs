@@ -252,6 +252,9 @@ try {
       else { await p.waitForURL(/index\.html/); is(got.at(-1), saved, number); }
     }
     is(got.length, typed.length, "saves");
+    // It ends on a page without the joiner setting, where the fake sign-in and the made-up profile are
+    // different people: left open, it reloads forever and slows every later step.
+    await p.context().close();
   });
   await step("Organizer sign-up: mobile and wallet numbers do the same", async () => {
     const got = [];
@@ -439,6 +442,17 @@ try {
   await step("Trip: a closure doesn't wait for slow account requests", async () => {
     const { live, p } = await livePage(); live.shut = true; live.hold = q => q.name === "expire_holds" ? 8000 : 0;
     await p.goto(`${base}/trip.html${J}#receipt-test`); await p.locator("#closure").waitFor({ timeout: 4000 });
+  });
+  await step("Trip: fresh data that arrives before the page's own script still shows", async () => {
+    const { live, p } = await livePage(); live.shut = true; live.hold = q => q.name === "expire_holds" ? 8000 : 0;
+    // A slow extra script between trips.js (draws from saved data) and the page's own script.
+    await p.route("**/gap.js", async r => { await new Promise(ok => setTimeout(ok, 1500)); await r.fulfill({ contentType: "text/javascript", body: "" }); });
+    await p.route("**/trip.html*", async r => {
+      const page = await r.fetch(), tag = '<script src="trips.js"></script>';
+      await r.fulfill({ response: page, body: (await page.text()).replace(tag, tag + '<script src="gap.js"></script>') });
+    });
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await p.locator("#closure").waitFor({ timeout: 4000 });
+    is(await jan(p).count(), 0, "bookable");
   });
   const older = await open({ query: J, answer: q => q.name === "closed_departures" ? { data: null, error: { message: "Could not find the function" } } : undefined });
   await step("A database without closures yet: pages still load and dates are bookable", async () => {
