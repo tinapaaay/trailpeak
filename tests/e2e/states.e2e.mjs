@@ -401,6 +401,45 @@ try {
     await row.locator("[data-view]").click(); await shutO.locator("#add-out").click();
     has(await shutO.locator("#out-panel").innerText(), says, "panel"); is(await shutO.locator("#out-form").count(), 0, "form");
   });
+  // ---- An open trip page keeps up (found on staging, #46): it used to show a closed date as bookable
+  // when it was already open, or when anything was tapped before the fresh data arrived.
+  const jan = p => p.locator('.day.open[data-date="2099-01-01"]');
+  const toJan = async p => { while (await p.locator("#prev-month").getAttribute("aria-disabled") !== "true") await p.locator("#prev-month").click(); };
+  // live.shut: closed now? live.fail: the closures request fails. live.slow(name): hold that request back.
+  const livePage = async () => {
+    const live = { shut: false, fail: false, hold: () => 0 }, p = await open({ query: J });
+    await p.route("**/test-api", async r => {
+      const q = JSON.parse(r.request().postData() || "{}"), ms = live.hold(q); if (ms) await new Promise(ok => setTimeout(ok, ms));
+      if (q.name !== "closed_departures") return r.continue();
+      return r.fulfill({ json: live.fail ? { data: null, error: { message: "Timed out" } } : { data: live.shut ? [shutRow] : [], error: null } });
+    });
+    const comeBack = async () => { await p.waitForTimeout(3100); await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await settle(p); };
+    return { live, p, comeBack };
+  };
+  await step("Trip left open: a closure and a reopening show when you come back to it", async () => {
+    const { live, p, comeBack } = await livePage();
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p); await toJan(p); await jan(p).click(); await p.locator("#plus").click();
+    live.shut = true; await comeBack();
+    is(await p.locator("#closure").isVisible(), true, "notice"); is(await jan(p).count(), 0, "closed date bookable");
+    has(await p.locator("#picked-date").innerText(), /Jan 1, 2099/, "chosen date kept");
+    has(await p.locator("#reserve-note").innerText(), /Mt\. Test is closed on this date/, "reason");
+    await p.locator("#reserve").click({ force: true }); await settle(p); has(p.url(), /trip\.html/, "Reserve must not leave");
+    live.fail = true; await comeBack();
+    is(await p.locator("#closure").isVisible(), true, "notice after a failed closures request"); is(await jan(p).count(), 0, "bookable after a failed request");
+    live.fail = live.shut = false; await comeBack();
+    is(await p.locator("#closure").isVisible(), false, "notice after reopening"); is(await jan(p).count(), 1, "bookable again");
+    is(await p.locator("#reserve-note").innerText(), "", "old reason"); is(await p.locator("#reserve").getAttribute("aria-disabled"), "false", "Reserve off");
+    await p.locator("#reserve").click(); await p.waitForURL(/reserve\.html/);
+  });
+  await step("Trip: a tap before fresh data arrives doesn't keep a closed date bookable", async () => {
+    const { live, p } = await livePage(); live.shut = true; live.hold = () => 1000;
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await p.locator("#next-month").click(); await p.waitForTimeout(3500); await toJan(p);
+    is(await p.locator("#closure").isVisible(), true, "notice"); is(await jan(p).count(), 0, "bookable");
+  });
+  await step("Trip: a closure doesn't wait for slow account requests", async () => {
+    const { live, p } = await livePage(); live.shut = true; live.hold = q => q.name === "expire_holds" ? 8000 : 0;
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await p.locator("#closure").waitFor({ timeout: 4000 });
+  });
   const older = await open({ query: J, answer: q => q.name === "closed_departures" ? { data: null, error: { message: "Could not find the function" } } : undefined });
   await step("A database without closures yet: pages still load and dates are bookable", async () => {
     await older.goto(`${base}/trip.html${J}#receipt-test`); await settle(older);

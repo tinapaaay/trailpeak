@@ -279,7 +279,7 @@
         <div class="cal-wrap">
           <div>
             <div class="cal-head">
-              <p id="cal-month" aria-live="polite"></p>
+              <p id="cal-month" aria-live="polite" tabindex="-1"></p>
               <div class="cal-nav">
                 <button type="button" class="icon-btn" id="prev-month" aria-label="Previous month with trips"><svg width="20" height="20" aria-hidden="true"><use href="#i-left"/></svg></button>
                 <button type="button" class="icon-btn" id="next-month" aria-label="Next month with trips"><svg width="20" height="20" aria-hidden="true"><use href="#i-right"/></svg></button>
@@ -440,13 +440,16 @@ if (!T) {
 // Pilot funnel (TP-022): one visit per browser, trip and day; only published trips count.
 TP.track("trip_view", { trip: T.id, source: TP.visitSource() });
 const FEE = T.fee, DP = T.dp, GROUP = T.group, MEET = T.meet;
+// Everything about the trip except its availability, to tell what a refresh changed (TP.onTrips below).
+const tripText = t => JSON.stringify({ ...t, departures: 0, dateStatus: 0, trailClosed: 0, capacity: 0, sampleBooked: 0 });
+const drawnText = tripText(T);
 // Slots after this browser's own bookings.
 Object.keys(T.departures).forEach(d => { T.departures[d] = slotsLeft(T, d); });
 // Only today and later can be booked; past dates show as plain days.
-const dates = Object.keys(T.departures).filter(d => !isPastDate(d)).sort();
+let dates = Object.keys(T.departures).filter(d => !isPastDate(d)).sort();
 let picked = dates.find(d => T.departures[d] > 0) || dates[0];
 let size = 1;
-const months = [...new Set(dates.map(d => d.slice(0, 7)))];
+let months = [...new Set(dates.map(d => d.slice(0, 7)))], chose = false;   // chose: the visitor picked this date themselves
 let month = (picked || todayIso()).slice(0, 7);
 
 const peso = n => "₱" + n.toLocaleString();
@@ -458,6 +461,13 @@ const initials = n => n.split(" ").filter(w => /^[A-Z]/.test(w)).slice(0, 2).map
 // ID and business are separate claims; each carries the demo tag (claimBadge in auth.js).
 const businessLine = b => b === "verified" ? claimBadge("Business verified")
   : b === "review" ? `<span class="meta">Business documents in review</span>` : `<span class="meta">Business not checked</span>`;
+
+function renderClosure() {
+  // One line per closure, not per date: several dates usually share one.
+  const shut = [...new Set(dates.filter(d => T.trailClosed?.[d]).map(d => closureText(T.trailClosed[d])))];
+  $("closure").hidden = !shut.length;
+  $("closure").innerHTML = shut.map(s => `<p><strong>Trail closure.</strong> ${esc(s)} Dates in that time can't be booked.</p>`).join("");
+}
 
 function renderStatic() {
   document.title = `${T.title} · TrailPeak`;
@@ -501,9 +511,7 @@ function renderStatic() {
   $("who").innerHTML = [joinOnly && `<strong>${joinOnly}.</strong>`, whoList.length && esc(whoList.join(" · "))].filter(Boolean).join(" ");
   $("pickup-rows").innerHTML = T.pickups.map(p => `<tr><td>${esc(p.area)}</td><td class="data">${esc(p.time)}</td><td class="data">${esc(p.drop)}</td></tr>`).join("");
   $("pickup").innerHTML = T.pickups.map(p => `<option>${esc(p.place)} · ${esc(p.time)}</option>`).join("");
-  // One line per closure, not per date: several dates usually share one.
-  const shut = [...new Set(dates.filter(d => T.trailClosed?.[d]).map(d => closureText(T.trailClosed?.[d])))];
-  if (shut.length) { $("closure").hidden = false; $("closure").innerHTML = shut.map(s => `<p><strong>Trail closure.</strong> ${esc(s)} Dates in that time can't be booked.</p>`).join(""); }
+  renderClosure();
   if (T.notice) { $("notice").hidden = false; $("notice").innerHTML = `<svg width="20" height="20" aria-hidden="true"><use href="#i-${T.notice[0]}"/></svg><span>${esc(T.notice[1])}</span>`; }
   const list = T.reviewList || [];
   const stars = n => `<span class="stars" aria-hidden="true">${"★".repeat(n)}<span class="off">${"☆".repeat(5 - n)}</span></span><span class="sr">${n} out of 5 stars</span>`;
@@ -556,7 +564,7 @@ function buildCalendar() {
     else html += `<button type="button" class="day open" data-date="${iso}" aria-pressed="${iso === picked}" aria-label="${nice(iso)}, ${left} ${left === 1 ? "slot" : "slots"} left">${d}</button>`;
   }
   $("cal").innerHTML = html;
-  $("cal").querySelectorAll(".day.open").forEach(b => b.addEventListener("click", () => { picked = b.dataset.date; update(); }));
+  $("cal").querySelectorAll(".day.open").forEach(b => b.addEventListener("click", () => { picked = b.dataset.date; chose = true; update(); }));
 }
 
 async function renderGoing() {
@@ -596,6 +604,15 @@ function noDates() {
     : "No upcoming dates to reserve. Tap Ask the organizer on this page to ask about the next one.";
 }
 
+// Why the date shown can't be booked, or "" when it can.
+function whyNot() {
+  const st = dateState(T.dateStatus?.[picked] || "open", T.departures[picked], picked);
+  return st === "cancelled" ? "This date was cancelled. Choose another date."
+    : T.trailClosed?.[picked] ? `${T.trailClosed[picked].mountain} is closed on this date, so it can't be booked.`
+    : st === "closed" ? "This date is closed for booking. Choose another date."
+    : st === "full" ? "This date is full. Choose another date." : "";
+}
+
 function update() {
   const left = T.departures[picked];
   size = Math.max(1, Math.min(size, left));
@@ -623,11 +640,10 @@ function update() {
   $("m-now").textContent = peso(DP * size);
   $("m-date").textContent = `to reserve · ${nice(picked)}`;
   $("reserve").hidden = false;   // only now does a tap do something
-  // Every upcoming date is on a closed mountain, so the one shown can't be booked either.
-  if (T.trailClosed?.[picked]) {
-    $("reserve").setAttribute("aria-disabled", "true");
-    $("reserve-note").textContent = `${T.trailClosed?.[picked].mountain} is closed on this date, so it can't be booked.`;
-  }
+  // The date shown can stop being bookable while the page is open, or every date may be shut.
+  const why = whyNot();
+  $("reserve").setAttribute("aria-disabled", String(!!why));
+  if (why || $("reserve-note").dataset.why) { $("reserve-note").textContent = why; $("reserve-note").dataset.why = why; }
   // Draft or archived (TP-053): only its organizer, or a joiner already booked on it, gets here.
   if (!isListed(T)) {
     $("reserve").setAttribute("aria-disabled", "true");
@@ -648,7 +664,7 @@ onPress("plus", () => { size++; update(); announce(); });
 // Reserve: sign in first. Payment itself isn't built in this prototype.
 $("reserve").addEventListener("click", e => {
   e.preventDefault();
-  if (!isListed(T) || T.trailClosed?.[picked]) { $("reserve-note").focus?.(); return; }
+  if (!isListed(T) || whyNot()) { $("reserve-note").focus?.(); return; }
   // Leaving for the next page: a background refresh that finishes now must not reload this one,
   // because that reload would cancel the move to reserve.html and the tap would be lost.
   TP.dirty = true;
@@ -681,6 +697,29 @@ document.addEventListener("click", e => {
 });
 // Opening another trip from this page (for example via the back button) reloads its details.
 window.addEventListener("hashchange", () => location.reload());
+
+// Fresh slots and closures arrived (api.js): show them where they are, keeping the date, joiners and
+// message already chosen. Returns true when that covers every change, so no reload is needed.
+TP.onTrips = () => {
+  const list = []; TP.applyTo(list);
+  const now = list.find(t => t.id === T.id);
+  if (!now) return false;
+  const fresh = Object.fromEntries(Object.keys(now.departures).map(d => [d, slotsLeft(now, d)]));
+  const nextDates = Object.keys(fresh).filter(d => !isPastDate(d)).sort();
+  if (!nextDates.length !== !dates.length) return false;   // from no dates to some, or back: a different page
+  const same = tripText(now) === drawnText;
+  if (JSON.stringify([fresh, now.dateStatus, now.trailClosed]) === JSON.stringify([T.departures, T.dateStatus, T.trailClosed]) || !dates.length) return same;
+  Object.assign(T, { departures: fresh, dateStatus: now.dateStatus, trailClosed: now.trailClosed });
+  dates = nextDates; months = [...new Set(dates.map(d => d.slice(0, 7)))];
+  // Keep a date the visitor chose, even if it just closed: the note says why it can't be booked.
+  // A date the page chose moves on to the next open one.
+  if (!dates.includes(picked) || (!chose && whyNot())) { picked = dates.find(d => T.departures[d] > 0) || dates[0]; month = picked.slice(0, 7); }
+  if (!months.includes(month)) month = picked.slice(0, 7);
+  const day = document.activeElement?.closest?.("#cal .day")?.dataset.date;   // redrawing drops keyboard focus
+  renderClosure(); buildCalendar(); update();
+  if (day) ($("cal").querySelector(`[data-date="${day}"]`) || $("cal-month")).focus();
+  return same;
+};
 
 renderStatic();
 if (picked) { buildCalendar(); update(); document.querySelector(".mobile-bar").hidden = false; } else noDates();
