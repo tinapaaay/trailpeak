@@ -213,7 +213,7 @@ TP.sync = async function ({ reload = true } = {}) {
     // their avatar and on My trips. An older database without the table just shows none.
     let updates = 0;
     try {
-      updates = await TP.joinerUnreadCount();
+      updates = await TP.joinerUnreadCount(); TP.updatesAt = Date.now();
     } catch { /* older database */ }
 
     // Re-verify session right before writing to localStorage
@@ -491,8 +491,31 @@ TP.joinerUnreadCount = async () => {
   return count || 0;
 };
 TP.markJoinerActivityRead = async (ids = null) => {
-  const { error } = await TP.db.rpc("mark_joiner_activity_read", { p_ids: ids });
-  if (error) throw tpErr(error);
+  // updatesGen moves when saving starts and ends, so a count asked for meanwhile isn't used.
+  TP.updatesGen = (TP.updatesGen || 0) + 1; TP.updatesSaving = (TP.updatesSaving || 0) + 1;
+  try {
+    const { error } = await TP.db.rpc("mark_joiner_activity_read", { p_ids: ids });
+    if (error) throw tpErr(error);
+  } finally { TP.updatesGen++; TP.updatesSaving--; }
+};
+// Keep the unread count right while a page stays open (TP-070): at most one small request per
+// `minAge` ms, only for a signed-in visitor. My trips also adds the new updates to its list (TP.onUpdates).
+TP.refreshUpdates = async (minAge = 60000) => {
+  const u = getUser();
+  if (!TP.online || !u || TP.updatesSaving || Date.now() - (TP.updatesAt || 0) < minAge) return;
+  TP.updatesAt = Date.now();
+  const auth = TP.authGen, gen = TP.updatesGen;
+  const { data: { session } } = await TP.db.auth.getSession();
+  if (!session || session.user.id !== u.id) return;
+  const n = await TP.joinerUnreadCount(), now = getUser();
+  if (auth !== TP.authGen || gen !== TP.updatesGen || now?.id !== u.id) return;   // signed out, or marked as read, meanwhile
+  // Drawing the count again would close an open account menu or drop keyboard focus: wait for the next check.
+  const acct = document.querySelector(".acct");
+  if (acct?.open || acct?.contains(document.activeElement)) { TP.updatesAt = 0; return; }
+  if (TP.onUpdates) return TP.onUpdates(n);
+  // Compare with what this page shows: another tab may already have saved the new count.
+  if ((acct?.querySelector(".acct-count")?.textContent || "") === (n ? n > 99 ? "99+" : String(n) : "")) return;
+  setUser({ ...now, updates: n }); renderAccount(); renderOwnAvatars();
 };
 // Joiner: "I've sent the DP" with the GCash/Maya reference. Stops the hold clock (TP-011).
 TP.sendDpReference = async (ref, reference) => {
@@ -666,7 +689,10 @@ if (TP.online) {
   }
 
   // Back on this tab, or on a page the browser kept from before (Back button): check the trips again.
-  const back = () => { if (document.visibilityState === "visible") TP.refreshTrips().catch(e => console.warn("TrailPeak refresh failed", e)); };
+  // Their unread updates too (TP-070), and about once a minute while the page is on screen.
+  const updatesTick = age => { if (document.visibilityState === "visible") TP.refreshUpdates(age).catch(() => { /* offline or an older database: try again later */ }); };
+  const back = () => { if (document.visibilityState === "visible") { TP.refreshTrips().catch(e => console.warn("TrailPeak refresh failed", e)); updatesTick(15000); } };
+  if (typeof setInterval === "function") setInterval(updatesTick, 20000, 60000)?.unref?.();   // unref: Node tests can still end
   document.addEventListener("visibilitychange", back);
   window.addEventListener("focus", back);   // back from another window: this tab was never hidden
   window.addEventListener("pageshow", e => { if (e.persisted) back(); });

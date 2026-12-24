@@ -205,6 +205,21 @@ async function loadUpdates(older = false) {
   return added;
 }
 if (user) loadUpdates().catch(() => { /* older database: no updates */ });
+// The count changed while the page was open (TP-070): add the new updates on top, keep the older ones
+// already shown, and keep keyboard focus.
+TP.onUpdates = async n => {
+  if (n === updUnread) return;
+  const gen = TP.updatesGen, page = await TP.joinerActivity(0, UPD_PAGE);
+  if (gen !== TP.updatesGen) return;
+  const fresh = new Map(page.items.map(a => [a.id, a])), had = new Set(updates.map(a => a.id));
+  const added = page.items.filter(a => !had.has(a.id));
+  if (!updates.length) updMore = page.more;
+  updates = added.concat(updates.map(a => fresh.get(a.id) || a)); updUnread = n;
+  const at = document.activeElement, item = at?.closest?.("[data-upd-item]")?.dataset.updItem, onButton = !!at?.dataset?.upd;
+  renderUpdates();
+  if (item) { const li = document.querySelector(`[data-upd-item="${item}"]`); ((onButton && li?.querySelector("[data-upd]")) || li)?.focus(); }
+  if (added.length) $("live").textContent = `${added.length} new ${added.length === 1 ? "update" : "updates"}.`;
+};
 document.addEventListener("click", async e => {
   const t = e.target.closest("[data-upd], #upd-read, #upd-more"); if (!t) return;
   const now = new Date().toISOString();

@@ -31,3 +31,9 @@ Organizers had an activity feed; joiners had nothing. When an organizer recorded
 - **Old updates are deleted** (TP-070, migration 0002): a daily pg_cron job removes updates that are read and over a year old. Unread ones stay. It is separate from `expire_holds()`, which releases seats, so housekeeping can't slow or stop that. Without pg_cron nothing is deleted.
 - **One update per change is enough.** The trigger reports only the first thing that matches, which would hide one half of a change that both moves and cancels a booking. No booking function does that: `move_booking` changes the date but never the status, and cancel, release and expiry never change the date. A new function that combines them must revisit this.
 - Not covered yet: a warning *before* a hold expires (needs a scheduled job and is most useful by SMS or email, so it belongs with #38), and "slots reopened" (#52).
+
+## Update, December 24, 2026 (TP-070, issue #122)
+
+- **One row per change is enough.** The trigger records only the first thing that matches, so an update that both moved and cancelled a booking would report one. No real flow does that: signed-in users can only read `bookings`, and of the functions that write to it, `move_booking` changes the date and `cancel_booking`, `cancel_bookings_on_date` and `release_overdue_booking` change the status, never both. A new function that does both must write its own update.
+- **The count stays right by asking, not by Realtime.** An open, visible page asks for the unread count about once a minute, and when the visitor comes back to it. Realtime would show it sooner, but keeps a connection open for every visitor and needs the table published for it. One small count request a minute is enough at pilot size. Revisit if joiners need updates within seconds.
+- **Not yet:** the partial index on unread rows. The table is far below the hundreds of thousands of rows where it would help.
