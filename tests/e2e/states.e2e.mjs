@@ -234,6 +234,44 @@ try {
     }
   });
 
+  // ---- The unread count while a page stays open (TP-070). box.n: unread in the fake database now.
+  const inbox = async (query = J) => {
+    const row = i => ({ id: `u${i}`, user_id: "10000000-0000-0000-0000-000000000003", trip_id: "receipt-test", date: "2099-01-01", booking_ref: "TP-GONE", kind: "moved", summary: `Update number ${i}`, created_at: `2026-12-0${i}T01:00:00Z`, read_at: null });
+    const box = { n: 1, asked: 0 };
+    const p = await open({ query, answer: q => q.table !== "joiner_activity" ? undefined
+      : q.count ? (box.asked++, { data: null, count: box.n, error: null }) : { data: Array.from({ length: box.n }, (_, i) => row(box.n - i)), error: null } });
+    await p.clock.install();
+    const minute = async () => { await p.clock.runFor(81000); await p.waitForTimeout(700); };
+    return { box, p, minute, badge: p.locator(".acct-count") };
+  };
+  await step("Open page: a new update reaches the count within about a minute, and never closes the menu", async () => {
+    const { box, p, minute, badge } = await inbox();
+    await p.goto(`${base}/faq.html${J}`); await settle(p); is(await badge.innerText(), "1", "at first");
+    box.asked = 0; await p.clock.runFor(30000); await p.waitForTimeout(300); is(box.asked, 0, "requests in the first half minute");
+    box.n = 2; await minute(); is(await badge.innerText(), "2", "count"); if (box.asked > 2) throw new Error(`${box.asked} requests`);
+    has(await p.locator(".acct summary").getAttribute("aria-label"), /2 new updates/, "label");
+    await p.locator(".acct summary").click(); box.n = 3; await minute();
+    is(await p.locator(".acct").evaluate(a => a.open), true, "menu open"); is(await badge.innerText(), "2", "count behind an open menu");
+    await p.keyboard.press("Escape"); await p.evaluate(() => document.activeElement.blur()); await minute(); is(await badge.innerText(), "3", "count after closing it");
+    box.n = 0; await minute(); is(await badge.count(), 0, "pill with nothing unread");
+  });
+  await step("My trips left open: new updates join the list and keyboard focus stays", async () => {
+    const { box, p, minute } = await inbox();
+    await p.goto(`${base}/mytrips.html${J}`); await settle(p); is(await p.locator("#upd-list li").count(), 1, "at first");
+    await p.locator('[data-upd="u1"]').focus(); box.n = 3; await minute();
+    is((await p.locator("#upd-list li").evaluateAll(l => l.map(x => x.dataset.updItem))).join(), "u3,u2,u1", "list");
+    is(await p.locator("#upd-h").innerText(), "Updates · 3 new", "heading"); is(await p.locator("#live").innerText(), "2 new updates.", "announced");
+    is(await focused(p, "data-upd"), "u1", "focus"); is(await p.locator(".acct-count").innerText(), "3", "avatar count");
+  });
+  await step("Updates: a count asked for before marking as read isn't shown after", async () => {
+    const { p, box } = await inbox(); let slow = 0;
+    await p.route("**/test-api", async r => { const q = JSON.parse(r.request().postData() || "{}"); if (slow && q.table === "joiner_activity" && q.count) { await new Promise(ok => setTimeout(ok, 900)); return r.fulfill({ json: { data: null, count: 5, error: null } }); } return r.fallback(); });
+    await p.goto(`${base}/mytrips.html${J}`); await settle(p); slow = 1;
+    const asked = p.waitForRequest(r => /"count":true/.test(r.postData() || "")); p.evaluate(() => { TP.refreshUpdates(0); }); await asked;
+    await p.locator("#upd-read").click(); await p.waitForTimeout(1500);
+    is(await p.locator("#upd-h").innerText(), "Updates", "heading"); is(await p.locator(".acct-count").count(), 0, "avatar count");
+  });
+
   // ---- Mobile numbers: the ways people type them, saved in one format
   const typed = ["917 123 4567", "0917 123 4567", "+63 917 123 4567"], wrong = ["0917 123 456", "0917 123 45678", "02 8123 4567"], saved = "+63 917 123 4567";
   await step("Sign-in: 917…, 0917… and +63 917… all save as +63 917 123 4567", async () => {
@@ -487,43 +525,6 @@ try {
     });
     await p.goto(`${base}/trip.html${J}#receipt-test`); await p.locator("#closure").waitFor({ timeout: 4000 });
     is(await jan(p).count(), 0, "bookable");
-  });
-  // ---- The unread count while a page stays open (TP-070). box.n: unread in the fake database now.
-  const inbox = async (query = J) => {
-    const row = i => ({ id: `u${i}`, user_id: "10000000-0000-0000-0000-000000000003", trip_id: "receipt-test", date: "2099-01-01", booking_ref: "TP-GONE", kind: "moved", summary: `Update number ${i}`, created_at: `2026-12-0${i}T01:00:00Z`, read_at: null });
-    const box = { n: 1, asked: 0 };
-    const p = await open({ query, answer: q => q.table !== "joiner_activity" ? undefined
-      : q.count ? (box.asked++, { data: null, count: box.n, error: null }) : { data: Array.from({ length: box.n }, (_, i) => row(box.n - i)), error: null } });
-    await p.clock.install();
-    const minute = async () => { await p.clock.runFor(81000); await p.waitForTimeout(700); };
-    return { box, p, minute, badge: p.locator(".acct-count") };
-  };
-  await step("Open page: a new update reaches the count within about a minute, and never closes the menu", async () => {
-    const { box, p, minute, badge } = await inbox();
-    await p.goto(`${base}/faq.html${J}`); await settle(p); is(await badge.innerText(), "1", "at first");
-    box.asked = 0; await p.clock.runFor(30000); await p.waitForTimeout(300); is(box.asked, 0, "requests in the first half minute");
-    box.n = 2; await minute(); is(await badge.innerText(), "2", "count"); if (box.asked > 2) throw new Error(`${box.asked} requests`);
-    has(await p.locator(".acct summary").getAttribute("aria-label"), /2 new updates/, "label");
-    await p.locator(".acct summary").click(); box.n = 3; await minute();
-    is(await p.locator(".acct").evaluate(a => a.open), true, "menu open"); is(await badge.innerText(), "2", "count behind an open menu");
-    await p.keyboard.press("Escape"); await p.evaluate(() => document.activeElement.blur()); await minute(); is(await badge.innerText(), "3", "count after closing it");
-    box.n = 0; await minute(); is(await badge.count(), 0, "pill with nothing unread");
-  });
-  await step("My trips left open: new updates join the list and keyboard focus stays", async () => {
-    const { box, p, minute } = await inbox();
-    await p.goto(`${base}/mytrips.html${J}`); await settle(p); is(await p.locator("#upd-list li").count(), 1, "at first");
-    await p.locator('[data-upd="u1"]').focus(); box.n = 3; await minute();
-    is((await p.locator("#upd-list li").evaluateAll(l => l.map(x => x.dataset.updItem))).join(), "u3,u2,u1", "list");
-    is(await p.locator("#upd-h").innerText(), "Updates · 3 new", "heading"); is(await p.locator("#live").innerText(), "2 new updates.", "announced");
-    is(await focused(p, "data-upd"), "u1", "focus"); is(await p.locator(".acct-count").innerText(), "3", "avatar count");
-  });
-  await step("Updates: a count asked for before marking as read isn't shown after", async () => {
-    const { p, box } = await inbox(); let slow = 0;
-    await p.route("**/test-api", async r => { const q = JSON.parse(r.request().postData() || "{}"); if (slow && q.table === "joiner_activity" && q.count) { await new Promise(ok => setTimeout(ok, 900)); return r.fulfill({ json: { data: null, count: 5, error: null } }); } return r.fallback(); });
-    await p.goto(`${base}/mytrips.html${J}`); await settle(p); slow = 1;
-    const asked = p.waitForRequest(r => /"count":true/.test(r.postData() || "")); p.evaluate(() => { TP.refreshUpdates(0); }); await asked;
-    await p.locator("#upd-read").click(); await p.waitForTimeout(1500);
-    is(await p.locator("#upd-h").innerText(), "Updates", "heading"); is(await p.locator(".acct-count").count(), 0, "avatar count");
   });
   const older = await open({ query: J, answer: q => q.name === "closed_departures" ? { data: null, error: { message: "Could not find the function" } } : undefined });
   await step("A database without closures yet: pages still load and dates are bookable", async () => {
