@@ -242,6 +242,9 @@ try {
       : { data: { id: "10000000-0000-0000-0000-000000000003", name: "Test Joiner", phone: "", role: "joiner" }, error: null } });
     // The fake sign-in has no onAuthStateChange, which this page listens to.
     await p.route("**/config.js", async r => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replace("auth:{getSession", "auth:{onAuthStateChange:()=>{},getSession") }); });
+    // Saving goes on to index.html, without the joiner setting: there the two fake accounts differ, so the
+    // page keeps reloading and can interrupt the next visit. Only arriving matters here, so it's an empty page.
+    await p.route(/\/index\.html$/, r => r.fulfill({ contentType: "text/html", body: "<title>Search</title>" }));
     for (const number of [...wrong, ...typed]) {
       await p.goto(`${base}/signin.html${J}`); await p.locator("#pphone").waitFor();
       await p.locator("#pphone").fill(number); await p.locator("#agree").check();
@@ -484,6 +487,42 @@ try {
     });
     await p.goto(`${base}/trip.html${J}#receipt-test`); await p.locator("#closure").waitFor({ timeout: 4000 });
     is(await jan(p).count(), 0, "bookable");
+  });
+  // ---- Trip tags and entry filters (TP-039)
+  const tagged = (over = {}) => q => q.table === "trips" && !q.update && !q.insert ? { data: Object.entries({ "receipt-test": {}, ...over }).map(([id, d]) => ({ id, organizer_id: "10000000-0000-0000-0000-000000000001", org_name: "Local Trail Test", status: "published", details: { title: id, place: "Batangas", level: "moderate", score: 4, masl: 800, group: 10, fee: 1000, dp: 500, meet: "2:00 AM", typeLabel: "Day hike", hours: "5 hrs", photo: "1681287622401-9a77374ce790", pickups: [{ place: "Cubao", time: "2:00 AM", area: "Cubao", drop: "Cubao" }], incl: [], excl: [], itinerary: [], about: ["A hike."], gallery: [], who: [], ...d } })), error: null }
+    : q.name === "all_slots" ? { data: Object.keys({ "receipt-test": {}, ...over }).map(id => ({ trip_id: id, date: "2099-01-01", left_count: 5, status: "open" })), error: null } : undefined;
+  const titles = async p => (await p.locator("#grid .card-title").allInnerTexts()).sort().join(" ");
+  const press = (p, name) => p.locator(".filters button", { hasText: name }).last().click();
+  await step("Search: tags combine with each other and with the difficulty, and Clear search resets them", async () => {
+    const p = await open({ query: J, width: 375, answer: tagged({ "receipt-test": { tags: ["Camping"] }, easy1: { level: "easy", score: 2, tags: ["Camping", "Sunrise"] }, hard1: { level: "hard", score: 7, tags: ["Sunrise"] } }) });
+    is((await p.locator("#tag-filters button").allInnerTexts()).join(), "Sunrise,Camping", "only tags in use");
+    has(await p.locator("#tag-note").innerText(), /don't tell you if you're fit/, "note");
+    await press(p, "Moderate and up"); is(await titles(p), "hard1 receipt-test", "moderate and up");
+    await press(p, "Easy"); is(await titles(p), "easy1", "easy"); await press(p, "All"); is(await titles(p), "easy1 hard1 receipt-test", "all");
+    await press(p, "Sunrise"); is(await titles(p), "easy1 hard1", "Sunrise"); await press(p, "Moderate and up"); is(await titles(p), "hard1", "Sunrise, moderate and up");
+    await press(p, "Camping"); is(await titles(p), "", "both tags"); has(await p.locator(".empty").innerText(), /fewer tags/, "hint");
+    await p.locator("#reset").click(); is(await titles(p), "easy1 hard1 receipt-test", "after clearing");
+    is(await p.locator('#tag-filters [aria-pressed="true"]').count(), 0, "tags still on");
+  });
+  await step("Tags: made-up ones are dropped, and with none in use there's no tag row", async () => {
+    const p = await open({ query: J, answer: tagged({ "receipt-test": { tags: ["<img src=x>", "Safe for everyone"] }, other: { tags: "Camping" } }) });
+    is(await p.locator("#tag-filters").isVisible(), false, "row"); is(await p.locator("#tag-note").isVisible(), false, "note"); is(await p.locator(".trip-tags").count(), 0, "card tags");
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p); is(await p.locator(".trip-tags").count(), 0, "trip page tags");
+  });
+  await step("Organizer: tags fill in when editing, save, and show the same on the card and trip page", async () => {
+    let sent; const p = await open({ answer: q => { if (q.table === "trips" && q.update) { sent = q.update.details; return { data: null, error: null }; } } });
+    await p.goto(`${base}/organize.html?edit=receipt-test`); await settle(p);
+    const on = () => p.locator('#tags [aria-pressed="true"]').allInnerTexts(), list = async l => (await l.locator("li").allInnerTexts()).join();
+    is((await on()).join(), "Beginner-friendly,Sea of clouds", "filled in");
+    await p.locator("#tags button", { hasText: "Traverse" }).click(); await p.locator("#tags button", { hasText: "Beginner-friendly" }).click();
+    is(await list(p.locator("#preview .trip-tags")), "Sea of clouds,Traverse", "preview");
+    await p.locator("#contact").fill("0917 123 4567");
+    // The fake trip has nothing under Not included or Who can join, and saving needs one of each.
+    await p.locator("#excl button", { hasText: "Meals" }).click(); await p.evaluate(() => { lists.who.on = ["Couples"]; });
+    await p.locator('button[form="form"]').click(); await p.getByText("Changes saved").waitFor();
+    is(sent.tags.join(), "Sea of clouds,Traverse", "saved"); is(sent.level, "moderate", "difficulty kept");
+    const j = await open({ query: J }); is(await list(j.locator(".card .trip-tags").first()), "Beginner-friendly,Sea of clouds", "card");
+    await j.goto(`${base}/trip.html${J}#receipt-test`); await settle(j); is(await list(j.locator("#head .trip-tags")), "Beginner-friendly,Sea of clouds", "trip page");
   });
   const older = await open({ query: J, answer: q => q.name === "closed_departures" ? { data: null, error: { message: "Could not find the function" } } : undefined });
   await step("A database without closures yet: pages still load and dates are bookable", async () => {

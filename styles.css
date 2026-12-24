@@ -191,7 +191,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .results-head h2 { font: 700 32px/1.15 var(--font-display); letter-spacing: -0.02em; scroll-margin-top: 88px; } /* stop below the sticky header */
 .results-head p { color: var(--color-secondary); font-size: 15px; }
 .filters { display: flex; gap: var(--space-sm); flex-wrap: wrap; margin-bottom: var(--space-lg); }
-.filter { white-space: nowrap; flex: none; }
+.filters[hidden] { display: none; }
+.filter { white-space: nowrap; flex: none; min-height: 44px; }
 .post-link { display: none; padding: var(--space-sm) var(--space-md); min-height: 44px; }
 /* Organizers: a Dashboard button in the header on every page, with an unread count. */
 .dash-link { display: inline-flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); min-height: 44px; }
@@ -227,6 +228,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   display: inline-flex; align-items: center; gap: var(--space-sm);
 }
 .filter[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-neutral); }
+
+.tag-note { color: var(--color-secondary); font-size: 15px; margin: calc(var(--space-sm) - var(--space-lg)) 0 var(--space-lg); }
+
+/* Trip tags on cards and the trip page: plain labels, never a difficulty color */
+.trip-tags { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.trip-tags li { font: 400 14px/1.2 var(--font-body); background: var(--color-neutral); color: var(--color-on-surface); border-radius: var(--rounded-sm); padding: var(--space-xs) var(--space-sm); }
 
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gutter); }
 
