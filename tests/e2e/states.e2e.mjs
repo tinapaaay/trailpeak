@@ -440,6 +440,17 @@ try {
     is(await p.locator(".confirm").count(), 1, "question still open");
   });
 
+  // ---- FAQ (TP-040)
+  await step("FAQ: linked from the trip page and the organizer page, and says what organizers are responsible for", async () => {
+    for (const url of [`trip.html${J}#receipt-test`, `org.html${J}`]) {
+      await joiner.goto(`${base}/faq.html${J}`); await joiner.goto(`${base}/${url}`); await settle(joiner);
+      is(await joiner.locator('footer a[href="faq.html"]').isVisible(), true, `FAQ link on ${url}`);
+    }
+    await joiner.locator('footer a[href="faq.html"]').click(); await joiner.waitForURL(/faq\.html/);
+    has(await joiner.locator("#responsibilities + p").innerText(), /doesn't run trips/, "who runs the trip");
+    is(await joiner.getByRole("heading", { name: /Demo: not a real check/ }).count(), 1, "demo checks explained");
+  });
+
   // ---- Post a trip offers only what is saved
   await step("Post a trip: no photo picker or own policy, and the standard policy is listed", async () => {
     for (const q of ["", "?edit=receipt-test"]) {
