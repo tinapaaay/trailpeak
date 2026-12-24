@@ -2,13 +2,13 @@
 // shows up in their own feed. Upgrades from main before this change, then runs the schema twice.
 import { PGlite } from "@electric-sql/pglite";
 import fs from "fs";
-import { execFileSync } from "child_process";
+import { oldSchema } from "./old-schema.mjs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Upgrade base: main right before joiner updates (after PR #111).
-const base = execFileSync("git", ["show", "e112475:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
+const base = oldSchema("e112475");
 const db = new PGlite();
 const A = "aaaaaaaa-0000-0000-0000-000000000001", J = "b0000000-0000-0000-0000-000000000001", K = "b0000000-0000-0000-0000-000000000002";
 const D = "2099-03-06", D2 = "2099-03-13";

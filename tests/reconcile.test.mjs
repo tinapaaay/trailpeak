@@ -1,12 +1,12 @@
 // TP-020 reconciliation and incident log (ADR-010). Upgrades from main (60349e9), runs the schema twice.
 import { PGlite } from "@electric-sql/pglite";
 import fs from "fs";
-import { execFileSync } from "child_process";
+import { oldSchema } from "./old-schema.mjs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const base = execFileSync("git", ["show", "60349e9:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
+const base = oldSchema("60349e9");
 const db = new PGlite();
 const ORG = "d0000000-0000-0000-0000-00000000000d", ORG2 = "e0000000-0000-0000-0000-00000000000e", J = "a0000000-0000-0000-0000-00000000000a";
 await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;

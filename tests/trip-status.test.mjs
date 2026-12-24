@@ -2,12 +2,12 @@
 // schema twice. Checks what each role reads straight through the database, and the archive rule.
 import { PGlite } from "@electric-sql/pglite";
 import fs from "fs";
-import { execFileSync } from "child_process";
+import { oldSchema } from "./old-schema.mjs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const base = execFileSync("git", ["show", "10d937f:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
+const base = oldSchema("10d937f");
 const db = new PGlite();
 const ORG = "d0000000-0000-0000-0000-00000000000d", ORG2 = "e0000000-0000-0000-0000-00000000000e",
       J = "a0000000-0000-0000-0000-00000000000a", K = "b0000000-0000-0000-0000-00000000000b";

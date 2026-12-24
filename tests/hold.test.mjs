@@ -3,12 +3,12 @@
 // Time is simulated by moving hold_until / dp_sent_at as the table owner.
 import { PGlite } from "@electric-sql/pglite";
 import fs from "fs";
-import { execFileSync } from "child_process";
+import { oldSchema } from "./old-schema.mjs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const base = execFileSync("git", ["show", "eb64d6e:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
+const base = oldSchema("eb64d6e");
 const db = new PGlite();
 const A = "aaaaaaaa-0000-0000-0000-000000000001", C = "cccccccc-0000-0000-0000-000000000003";
 const J1 = "b0000000-0000-0000-0000-000000000001", J2 = "b0000000-0000-0000-0000-000000000002", J3 = "b0000000-0000-0000-0000-000000000003";

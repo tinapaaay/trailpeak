@@ -2,13 +2,13 @@
 // organizer activity feed. Upgrades from main after PR #15, then runs the schema twice.
 import { PGlite } from "@electric-sql/pglite";
 import fs from "fs";
-import { execFileSync } from "child_process";
+import { oldSchema } from "./old-schema.mjs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Upgrade base: main right after PR #15 (direct DP receipts) merged.
-const base = execFileSync("git", ["show", "cb4c6a8:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
+const base = oldSchema("cb4c6a8");
 const db = new PGlite();
 const A = "aaaaaaaa-0000-0000-0000-000000000001", C = "cccccccc-0000-0000-0000-000000000003", J = "b0000000-0000-0000-0000-000000000001";
 const D = "2027-03-06", D2 = "2027-03-13";
