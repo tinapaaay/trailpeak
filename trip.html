@@ -490,7 +490,7 @@ function renderStatic() {
       <span class="meta"><svg width="16" height="16" aria-hidden="true"><use href="#i-pin"/></svg>${esc(T.place)}</span>
       <span class="meta data"><svg width="16" height="16" aria-hidden="true"><use href="#i-star"/></svg>${T.isNew ? "New trip" : `${T.rating.toFixed(1)} (${T.reviews} reviews)`}</span>
       <span class="organizer"><span class="org-avatar label-caps" aria-hidden="true">${initials(T.org)}</span>by ${esc(T.org)}</span>${T.verified ? claimBadge("ID verified") : ""}
-    </div>`;
+    </div>${T.tags.length ? `<ul class="trip-tags" aria-label="Trip tags">${T.tags.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}`;
   $("gallery").classList.toggle("single", T.gallery.length === 1);
   $("gallery").innerHTML = T.gallery.map(([src, alt]) => `<figure><img src="${esc(src)}" alt="${esc(alt)}"></figure>`).join("");
   const stats = [

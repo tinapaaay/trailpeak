@@ -47,6 +47,10 @@ TP.firstSync = TP.online && !tpReadCache().trips;
 TP.waitForData = () => { throw new Error("TrailPeak: waiting for the first data load"); };
 window.addEventListener("error", e => { if (String(e.message).includes("waiting for the first data load")) e.preventDefault(); });
 
+// What an organizer can say a trip is like (TP-039): one fixed list, so filters and cards always match.
+// Difficulty isn't here: it comes from the mountain's own score.
+const TRIP_TAGS = ["Beginner-friendly", "Sunrise", "Sea of clouds", "River or falls", "Camping", "Traverse"];
+
 // Trip details are free-form JSON an organizer's browser saved, so never trust their shape: numbers
 // must be numbers, choices must be known choices, photos must be plain ids or https links, and
 // page-only fields can't be planted. Pages still escape all text when they draw it.
@@ -61,6 +65,7 @@ function tpCleanDetails(raw) {
   d.ownMountain = d.ownMountain === true;
   if (!/^[\w-]{1,100}$/.test(d.photo || "")) d.photo = "";
   const list = v => Array.isArray(v) ? v : [];
+  d.tags = TRIP_TAGS.filter(t => list(d.tags).includes(t));   // known tags only, always in the same order
   d.gallery = list(d.gallery).filter(g => Array.isArray(g) && /^https:\/\//.test(g[0] || ""));
   d.pickups = list(d.pickups).filter(p => p && typeof p === "object");
   d.reviewList = list(d.reviewList).filter(r => Array.isArray(r) && !Number.isNaN(new Date(r[1]).getTime()))

@@ -92,7 +92,10 @@
         <button class="filter" aria-pressed="false" data-level="moderate" aria-label="Moderate, difficulty 4 to 5 out of 9"><span class="blaze" style="color:var(--color-blaze-moderate)"><i></i></span>Moderate <span class="data">4–5</span></button>
         <button class="filter" aria-pressed="false" data-level="hard" aria-label="Hard, difficulty 6 to 7 out of 9"><span class="blaze blaze-diamond" style="color:var(--color-blaze-hard)"><i></i></span>Hard <span class="data">6–7</span></button>
         <button class="filter" aria-pressed="false" data-level="expert" aria-label="Expert, difficulty 8 to 9 out of 9"><span class="blaze blaze-diamond"><i></i><i></i></span>Expert <span class="data">8–9</span></button>
+        <button class="filter" aria-pressed="false" data-level="moderate-up" aria-label="Moderate and up, difficulty 4 to 9 out of 9">Moderate and up <span class="data">4–9</span></button>
       </div>
+      <div class="filters" id="tag-filters" role="group" aria-label="Filter by trip tag" aria-describedby="tag-note" hidden></div>
+      <p class="tag-note" id="tag-note" hidden>Organizers choose these tags. They don't tell you if you're fit for a hike: check its difficulty and hike time.</p>
 
       <div class="grid" id="grid"></div>
     </div>
@@ -173,6 +176,23 @@ function addPickupChoices() {
 }
 addPickupChoices();
 
+// Tags on upcoming trips only, so no filter leads nowhere. Picking two narrows to trips with both.
+const tagsOn = new Set();
+function drawTagFilters() {
+  const used = TRIP_TAGS.filter(tag => tours.some(t => t.tags.includes(tag) && hasUpcoming([t], iso(today))));
+  const box = document.getElementById("tag-filters");
+  box.hidden = document.getElementById("tag-note").hidden = !used.length;
+  box.innerHTML = used.map(tag => `<button type="button" class="filter" aria-pressed="${tagsOn.has(tag)}" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("");
+}
+drawTagFilters();
+document.getElementById("tag-filters").addEventListener("click", e => {
+  const btn = e.target.closest("[data-tag]");
+  if (!btn) return;
+  if (!tagsOn.delete(btn.dataset.tag)) tagsOn.add(btn.dataset.tag);
+  btn.setAttribute("aria-pressed", tagsOn.has(btn.dataset.tag));
+  render();
+});
+
 // Search: a trip shows if it has a departure that matches the date, group size and pick-up.
 const grid = document.getElementById("grid");
 const count = document.getElementById("count");
@@ -193,7 +213,8 @@ function render() {
   const pickup = document.getElementById("pickup").value;
   const matches = [];
   for (const t of tours) {
-    if (level !== "all" && t.level !== level) continue;
+    if (level === "moderate-up" ? t.level === "easy" : level !== "all" && t.level !== level) continue;
+    if (![...tagsOn].every(tag => t.tags.includes(tag))) continue;
     if (kind && t.kind !== kind) continue;
     if (where && !(t.title + " " + t.place).toLowerCase().includes(where)) continue;
     if (pickup && !t.pickups.some(p => atPickup(p, pickup))) continue;
@@ -211,10 +232,10 @@ function render() {
   grid.innerHTML = matches.length
     ? matches.map(([t, dep]) => card(t, dep)).join("")
     : upcoming
-      ? `<div class="empty"><p class="empty-title">No trips match yet</p><p>Try another date, a different pick-up point, or fewer joiners.</p><button class="btn btn-secondary label-caps" type="button" id="reset">Clear search</button></div>`
+      ? `<div class="empty"><p class="empty-title">No trips match yet</p><p>Try another date, a different pick-up point, ${tagsOn.size ? "fewer tags, " : ""}or fewer joiners.</p><button class="btn btn-secondary label-caps" type="button" id="reset">Clear search</button></div>`
       : `<div class="empty"><p class="empty-title">New trip dates are on the way</p><p>No organizer has an upcoming date open right now. New dates show up here as soon as they're posted.</p><a class="btn btn-secondary label-caps" href="organize.html">Post a trip</a></div>`;
   const reset = document.getElementById("reset");
-  if (reset) reset.addEventListener("click", () => { document.getElementById("search").reset(); document.getElementById("when-date").hidden = true; showAllKinds(); setLevel("all"); });
+  if (reset) reset.addEventListener("click", () => { document.getElementById("search").reset(); document.getElementById("when-date").hidden = true; tagsOn.clear(); drawTagFilters(); showAllKinds(); setLevel("all"); });
 }
 // Back from Day hikes or Major climbs to every trip. The button that was pressed disappears, so
 // focus moves to the results title instead of being lost.
@@ -224,7 +245,7 @@ function showAllKinds() {
 }
 function setLevel(l) {
   level = l;
-  document.querySelectorAll(".filter").forEach(b => b.setAttribute("aria-pressed", b.dataset.level === l));
+  document.querySelectorAll("[data-level]").forEach(b => b.setAttribute("aria-pressed", b.dataset.level === l));
   render();
 }
 document.getElementById("search").addEventListener("submit", e => {
@@ -242,7 +263,7 @@ document.getElementById("when").addEventListener("change", e => {
   box.hidden = e.target.value !== "pick";
   if (!box.hidden) box.focus();
 });
-document.querySelectorAll(".filter").forEach(btn => btn.addEventListener("click", () => setLevel(btn.dataset.level)));
+document.querySelectorAll("[data-level]").forEach(btn => btn.addEventListener("click", () => setLevel(btn.dataset.level)));
 window.addEventListener("hashchange", () => {
   kind = kinds[location.hash.slice(1)] ? location.hash.slice(1) : "";
   render();
@@ -254,7 +275,7 @@ document.getElementById("show-all").addEventListener("click", showAllKinds);
 TP.onFirstData = () => {
   TP.firstSync = false;
   TP.applyTo(TRIPS); tours = toTours();
-  addPickupChoices(); render();
+  addPickupChoices(); drawTagFilters(); render();
 };
 if (TP.firstSync && TP.firstDataReady) TP.onFirstData(); else render();
 if (kind) document.querySelector(".results").scrollIntoView();

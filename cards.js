@@ -13,6 +13,8 @@ const CARD_SIZES = "(max-width: 767px) calc(100vw - 32px), (max-width: 1024px) 5
 
 // Women- or men-only trips (TP-071). "Open to everyone" isn't shown: it's what joiners expect.
 const JOIN_GENDER = { women: "Women only", men: "Men only" };
+// Trip tags (TP-039), the same on cards and the trip page. Always neutral: colors mean difficulty.
+const tagList = tags => tags?.length ? `<ul class="trip-tags" aria-label="Trip tags">${tags.map(t => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : "";
 const icon = (id, s = 18) => `<svg width="${s}" height="${s}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const peso = n => "₱" + n.toLocaleString();
 const initials = name => name.split(" ").filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join("");
@@ -48,6 +50,7 @@ function card(t, dep) {
         <div><dt>${icon("van", 16)}</dt><dd>Pick-up ${h(t.pickups.join(" · "))}</dd></div>
         ${JOIN_GENDER[t.joinGender] ? `<div><dt>${icon("user", 16)}</dt><dd>${JOIN_GENDER[t.joinGender]}</dd></div>` : ""}
       </dl>
+      ${tagList(t.tags)}
       <p class="organizer"><span class="org-avatar label-caps" aria-hidden="true">${h(initials(t.org))}</span>by ${h(t.org)}</p>
       ${t.verified ? `<p class="org-claim">${claimBadge("ID verified")}</p>` : ""}
     </div>

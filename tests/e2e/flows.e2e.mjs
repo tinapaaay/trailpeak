@@ -21,7 +21,7 @@ const errors = [];
 // One named step: a failure is reported and the next step still runs.
 const step = async (name, fn) => { try { await fn(); check(name, true); } catch (e) { check(name, false, e.message.split("\n")[0]); } };
 const see = async (page, re) => {
-  try { await page.waitForFunction(src => new RegExp(src, "i").test(document.body.innerText), re.source, { timeout: 15000 }); }
+  try { await page.waitForFunction(src => new RegExp(src, "i").test(document.body?.innerText || ""), re.source, { timeout: 15000 }); }
   catch { throw new Error(`Expected ${re}; on screen: ${await page.evaluate(() => [...document.querySelectorAll(".error:not([hidden]),[role=alert]")].map(e => e.innerText).filter(Boolean).join(" | ").slice(0, 200))}`); }
 };
 
@@ -132,6 +132,7 @@ try {
     await org.locator("#o-score").selectOption("5");
     await org.locator("#hours-from").fill("6"); await org.locator("#hours-to").fill("5");
     await org.locator('input[name="join"][value="women"]').check();
+    await org.locator("#tags button", { hasText: "Sunrise" }).click();
     await org.locator('button[form="form"]').click();
     await see(org, /can't end before it starts: 6 to 5 hours/);
     await org.locator("#hours-from").fill("5"); await org.locator("#hours-to").fill("6");
@@ -143,7 +144,7 @@ try {
     const card = joiner.locator(".card", { hasText: "Mt. Testarak" }).first();
     await card.waitFor({ timeout: 30000 });
     const text = await card.innerText();
-    if (!/5–6 hrs/.test(text) || !/Women only/.test(text)) throw new Error("card: " + text.replace(/\s+/g, " ").slice(0, 200));
+    if (!/5–6 hrs/.test(text) || !/Women only/.test(text) || !/Sunrise/.test(text)) throw new Error("card: " + text.replace(/\s+/g, " ").slice(0, 200));
     await card.locator("a").first().click();
     await see(joiner, /Height from the organizer/);
     const who = await joiner.locator("#who-sec").innerText();
