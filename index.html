@@ -86,6 +86,22 @@
         <button type="button" class="btn btn-secondary label-caps" id="show-all" hidden>Show all trips</button>
       </div>
 
+      <details class="near" id="near">
+        <summary><svg width="20" height="20" aria-hidden="true"><use href="#i-pin"/></svg>Find a pick-up near you</summary>
+        <div class="near-body">
+          <div class="near-ask">
+            <button type="button" class="btn btn-secondary label-caps" id="near-me">Use my location</button>
+            <span class="near-or">or</span>
+            <div class="near-area"><label class="field-label" for="near-area">Choose your area</label>
+              <select id="near-area"><option value="">Choose…</option></select></div>
+          </div>
+          <p class="near-note">Your location stays on this device: it's used once to compare distances, never sent or saved.</p>
+          <p class="near-msg" id="near-msg" role="status"></p>
+          <ul class="near-list" id="near-list" hidden></ul>
+          <p class="near-note" id="near-foot" hidden></p>
+        </div>
+      </details>
+
       <div class="filters" role="group" aria-label="Filter by difficulty">
         <button class="filter" aria-pressed="true" data-level="all">All</button>
         <button class="filter" aria-pressed="false" data-level="easy" aria-label="Easy, difficulty 1 to 3 out of 9"><span class="blaze blaze-circle" style="color:var(--color-blaze-easy)"><i></i></span>Easy <span class="data">1–3</span></button>
@@ -112,6 +128,7 @@
 <script src="api.js"></script>
 <script src="trips.js"></script>
 <script src="cards.js"></script>
+<script src="nearby.js"></script>
 <script>
 // Trips come from trips.js (shared with the trip page). Cards need a few fields in their own shape.
 const toTours = () => TRIPS.filter(isListed).map(t => ({
@@ -191,6 +208,42 @@ document.getElementById("tag-filters").addEventListener("click", e => {
   if (!tagsOn.delete(btn.dataset.tag)) tagsOn.add(btn.dataset.tag);
   btn.setAttribute("aria-pressed", tagsOn.has(btn.dataset.tag));
   render();
+});
+
+// Pick-ups near you (TP-038, nearby.js). The position is only ever a local variable in here.
+const near = { msg: document.getElementById("near-msg"), list: document.getElementById("near-list"), foot: document.getElementById("near-foot"), area: document.getElementById("near-area"), me: document.getElementById("near-me") };
+Object.keys(NEAR_AREAS).forEach(a => near.area.add(new Option(a, a)));
+let nearAsk = 0;   // a newer choice wins over a slow answer from the phone
+function showNear(from, whose) {
+  const live = tours.filter(t => hasUpcoming([t], iso(today))), menu = [...document.getElementById("pickup").options].map(o => o.value).filter(Boolean);
+  const used = menu.filter(name => live.some(t => t.pickups.some(p => atPickup(p, name))));
+  const { near: found, unknown } = nearestPickups(from, used, atPickup);
+  near.msg.textContent = found.length ? `Pick-ups on upcoming trips, nearest to ${whose} first:` : "No upcoming trip has a pick-up we can measure yet.";
+  near.list.hidden = !found.length;
+  near.list.innerHTML = found.slice(0, 5).map(({ name, km }) => `<li><button type="button" class="filter" data-near="${escapeHtml(name)}">${escapeHtml(name)} <span class="data">${kmText(km)}</span></button></li>`).join("");
+  near.foot.hidden = !found.length && !unknown.length;
+  near.foot.textContent = `${found.length ? "Distances are straight lines, not road distance or travel time." : ""}${unknown.length ? ` No distance for: ${unknown.join(", ")}.` : ""}`.trim();
+}
+const clearNear = msg => { near.list.hidden = near.foot.hidden = true; near.list.innerHTML = ""; near.msg.textContent = msg; };
+near.me.addEventListener("click", () => {
+  const ask = ++nearAsk;
+  near.area.value = "";
+  if (!navigator.geolocation) { clearNear("This browser can't share a location. Choose your area instead."); return; }
+  clearNear("Finding your location…");
+  navigator.geolocation.getCurrentPosition(
+    pos => { if (ask === nearAsk) showNear([pos.coords.latitude, pos.coords.longitude], "you"); },
+    e => { if (ask === nearAsk) clearNear(e.code === 1 ? "Location is off for this site. That's fine: choose your area instead." : "Couldn't find your location. Choose your area instead."); },
+    { timeout: 10000 });
+});
+near.area.addEventListener("change", () => {
+  nearAsk++;
+  if (near.area.value) showNear(NEAR_AREAS[near.area.value], `the center of ${near.area.value}`); else clearNear("");
+});
+// Choosing one fills in the Pick-up search, the same as picking it from that menu.
+near.list.addEventListener("click", e => {
+  const name = e.target.closest("[data-near]")?.dataset.near; if (!name) return;
+  document.getElementById("pickup").value = name; render();
+  const title = document.getElementById("results-title"); title.focus({ preventScroll: true }); title.scrollIntoView();
 });
 
 // Search: a trip shows if it has a departure that matches the date, group size and pick-up.
