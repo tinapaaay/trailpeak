@@ -327,6 +327,14 @@
         </div>
       </section>
 
+      <section class="section" id="track-sec" aria-labelledby="track-h" hidden>
+        <h2 id="track-h">Trail recording</h2>
+        <div class="trk" id="track"></div>
+        <p class="meta" id="track-src"></p>
+        <p class="trk-warn"><strong>For planning only.</strong> Trails and conditions change. Follow your guide, and don't use this to hike alone.</p>
+        <button type="button" class="btn btn-secondary label-caps" id="track-dl">Download GPX</button>
+      </section>
+
       <section class="section" id="who-sec" hidden>
         <h2>Who can join</h2>
         <p id="who"></p>
@@ -429,6 +437,7 @@
 <script src="config.js"></script>
 <script src="auth.js"></script>
 <script src="api.js"></script>
+<script src="gpx.js"></script>
 <script src="trips.js"></script>
 <script>
 // Which trip: from the link (trip.html#mt-pulag-akiki), else the first one.
@@ -518,6 +527,15 @@ function renderStatic() {
   $("who").innerHTML = [joinOnly && `<strong>${joinOnly}.</strong>`, whoList.length && esc(whoList.join(" · "))].filter(Boolean).join(" ");
   $("pickup-rows").innerHTML = T.pickups.map(p => `<tr><td>${esc(p.area)}</td><td class="data">${esc(p.time)}</td><td class="data">${esc(p.drop)}</td></tr>`).join("");
   $("pickup").innerHTML = T.pickups.map(p => `<option>${esc(p.place)} · ${esc(p.time)}</option>`).join("");
+  $("track-sec").hidden = !T.track;
+  if (T.track) {
+    $("track").innerHTML = trackHtml(T.track); wireTrack($("track"), T.track);
+    $("track-src").textContent = `Recorded and shared by ${T.org}${T.track.recorded ? `, on ${nice(T.track.recorded)}` : " (recording date not in the file)"}.${T.track.added ? ` Updated ${nice(T.track.added)}.` : ""} TrailPeak hasn't checked it.`;
+    $("track-dl").onclick = () => {
+      const a = document.createElement("a"), url = URL.createObjectURL(new Blob([trackToGpx(T.track, T.title, T.org)], { type: "application/gpx+xml" }));
+      a.href = url; a.download = `${T.id}.gpx`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+  }
   renderClosure();
   if (T.notice) { $("notice").hidden = false; $("notice").innerHTML = `<svg width="20" height="20" aria-hidden="true"><use href="#i-${T.notice[0]}"/></svg><span>${esc(T.notice[1])}</span>`; }
   const list = T.reviewList || [];

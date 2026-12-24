@@ -309,13 +309,24 @@
         <div class="chips" id="tags" role="group" aria-labelledby="f-tags-h" aria-describedby="tags-hint"></div>
       </section>
 
+      <section class="fs" role="group" id="f-gpx" aria-labelledby="f-gpx-h">
+        <h2 class="legend" id="f-gpx-h"><span class="step">9</span>Trail recording</h2>
+        <p class="hint" id="gpx-hint">Optional. Add a GPX file you recorded on this trail, from Strava, Garmin or Gaia GPS for example. Joiners see the route and can download it. The file is read on this device; only a simplified route, its heights and the date are saved.</p>
+        <div class="gpx-row"><label class="btn btn-secondary label-caps gpx-pick" id="gpx-label" for="gpx-file">Choose GPX file</label><input class="sr" type="file" id="gpx-file" accept=".gpx,application/gpx+xml" aria-describedby="gpx-hint gpx-msg">
+          <button type="button" class="link-btn danger" id="gpx-remove" hidden>Remove recording</button></div>
+        <p class="hint" id="gpx-msg" role="status"></p>
+        <div class="trk" id="gpx-preview" hidden></div>
+        <label class="gpx-ok" id="gpx-ok-row" hidden><input type="checkbox" id="gpx-ok"><span>I recorded this, or I have permission to share it. It covers only the trail, not anyone's home.</span></label>
+        <p class="error" id="f-gpx-e"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span>Tick the box to share this recording, or remove it.</span></p>
+      </section>
+
       <section class="fs" role="group" id="f-photos" aria-labelledby="f-photos-h">
-        <h2 class="legend" id="f-photos-h"><span class="step">9</span>Photo</h2>
+        <h2 class="legend" id="f-photos-h"><span class="step">10</span>Photo</h2>
         <p class="hint" id="photo-hint">Your trip page uses TrailPeak's default photo of this mountain, with credit.</p>
       </section>
 
       <section class="fs" role="group" id="f-policy" aria-labelledby="f-policy-h">
-        <h2 class="legend" id="f-policy-h"><span class="step">10</span>Cancellation policy</h2>
+        <h2 class="legend" id="f-policy-h"><span class="step">11</span>Cancellation policy</h2>
         <p class="hint">Every trip follows TrailPeak's standard policy. Joiners see it on your trip page before they reserve.</p>
         <ul class="hint rules">
           <li><strong>Weather or trail closure:</strong> the joiner moves to another date or gets the DP back.</li>
@@ -362,6 +373,7 @@
 <script src="auth.js"></script>
 <script src="api.js"></script>
 <script src="trips.js"></script>
+<script src="gpx.js"></script>
 <script src="cards.js"></script>
 <script>
 // Mountains TrailPeak keeps on file (height and difficulty from published trail guides).
@@ -476,6 +488,28 @@ addPickup("Cubao", "02:00"); addPickup("Greenfield", "02:45");
 $("add-date").onclick = () => { addDate(); $("dates").lastElementChild.querySelector("input").focus(); };
 $("add-pickup").onclick = () => { addPickup(); $("pickups").lastElementChild.querySelector("input").focus(); };
 
+// Trail recording (TP-036, gpx.js): checked and previewed here before anything is saved.
+let track = null;
+function setTrack(t, msg = "") {
+  track = t;
+  $("gpx-preview").hidden = $("gpx-ok-row").hidden = $("gpx-remove").hidden = !t;
+  $("gpx-preview").innerHTML = t ? trackHtml(t) : ""; if (t) wireTrack($("gpx-preview"), t);
+  $("gpx-label").textContent = t ? "Replace GPX file" : "Choose GPX file";
+  $("gpx-ok").checked = false; $("gpx-msg").textContent = msg;
+  $("f-gpx").classList.remove("invalid"); $("f-gpx").removeAttribute("aria-describedby");
+}
+$("gpx-file").addEventListener("change", async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const kept = track ? " Your current recording is still here." : "";
+  const r = !/\.gpx$/i.test(file.name) ? { error: "Choose a file that ends in .gpx." } : file.size > GPX_MAX_BYTES ? { error: "This file is larger than 10 MB. Export one hike, not your whole history." }
+    : await file.text().then(text => readGpx(text, todayIso()), () => ({ error: "Couldn't open this file. Try again." }));
+  if (e.target.files[0] !== file) return;   // another file was chosen meanwhile
+  e.target.value = "";   // so the same file can be chosen again
+  if (r.error) { $("gpx-msg").textContent = r.error + kept; return; }
+  setTrack(r.track, ["Recording read. Check the route below: everyone can see it.", ...r.notes].join(" "));
+});
+$("gpx-remove").addEventListener("click", () => { TP.dirty = true; setTrack(null, `Recording removed.${ownTrip ? " Save changes to take it off your trip page." : ""}`); $("gpx-file").focus(); });
+
 // Read the form into a trip
 const to12 = t => { if (!t) return ""; let [h, m] = t.split(":").map(Number); const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return `${h}:${String(m).padStart(2, "0")} ${ap}`; };
 // Until a mountain is chosen the trip has no mountain facts; the preview shows a placeholder.
@@ -510,7 +544,7 @@ function readTrip() {
     group, fee: Number($("fee").value) || 0, dp: Number($("dp").value) || 0, meet: to12($("meet").value),
     pickups: pickups.filter(([p]) => p).map(([p]) => p), pickupTimes: pickups, isNew: true, org: ORG, verified: !!(isOrganizer && me.idVerified),
     departures, photo: m.photo, alt: m.photo === GENERAL_PHOTO ? `A mountain trail (TrailPeak's general photo, not ${m.name || "this mountain"})` : `${m.name} trail`, contact: phMobile($("contact").value),
-    incl: lists.incl.on, excl: lists.excl.on, who: lists.who.on, type, tags: TRIP_TAGS.filter(x => lists.tags.on.includes(x)),
+    incl: lists.incl.on, excl: lists.excl.on, who: lists.who.on, type, tags: TRIP_TAGS.filter(x => lists.tags.on.includes(x)), track,
     joinGender: document.querySelector('input[name="join"]:checked')?.value || "all",
   };
 }
@@ -578,6 +612,7 @@ function fillEditForm() {
     lists[key].on = [...have]; drawChips(key);
   });
   lists.tags.on = [...E.tags]; drawChips("tags");
+  if (E.track) { setTrack(E.track); $("gpx-ok").checked = true; }
   document.querySelector('button[form="form"]').textContent = "Save changes";
   $("save-draft").hidden = true;
   $("publish-note").textContent = "Joiners who already booked keep the price and DP they paid.";
@@ -627,6 +662,7 @@ document.getElementById("form").addEventListener("submit", e => {
     void $("dp").setAttribute("aria-invalid", !(t.dp > 0 && t.dp <= t.fee)) || true,
     check("f-incl", t.excl.length > 0),
     check("f-who", t.who.length > 0),
+    check("f-gpx", !t.track || $("gpx-ok").checked),
   ];
   const firstBad = document.querySelector(".fs.invalid");
   if (firstBad) {
@@ -666,12 +702,14 @@ function saveEdit(t) {
   const base = E.saved || {};
   // Keep each pick-up's area and drop-off note if the place name didn't change.
   const pickups = fresh.pickups.map(p => { const old = (base.pickups || []).find(o => o.place === p.place); return old ? { ...old, time: p.time } : p; });
-  const changed = ["title", "place", "province", "level", "score", "masl", "ownMountain", "kind", "typeLabel", "hours", "hoursNote", "group", "fee", "dp", "meet", "org", "verified", "incl", "excl", "who", "tags", "joinGender", "contact"];
+  const changed = ["title", "place", "province", "level", "score", "masl", "ownMountain", "kind", "typeLabel", "hours", "hoursNote", "group", "fee", "dp", "meet", "org", "verified", "incl", "excl", "who", "tags", "joinGender", "contact", "track"];
+  // A recording of the old mountain doesn't belong on the new one.
+  const oldTrack = mountainChanged && fresh.track && fresh.track === E.track; if (oldTrack) { fresh.track = null; setTrack(null); }
   const details = { ...base, ...Object.fromEntries(changed.map(k => [k, fresh[k]])), pickups,
     ...(mountainChanged ? { photo: fresh.photo, alt: fresh.alt, gallery: fresh.gallery, about: fresh.about } : {}) };
   const btn = document.querySelector('button[form="form"]');
   const saved = () => {
-    $("publish-note").innerHTML = `Changes saved. <a href="trip.html#${encodeURIComponent(E.id)}">View trip page</a> · <a href="dashboard.html">Dashboard</a>`;
+    $("publish-note").innerHTML = `Changes saved. <a href="trip.html#${encodeURIComponent(E.id)}">View trip page</a> · <a href="dashboard.html">Dashboard</a>${oldTrack ? " The old mountain's trail recording was removed." : ""}`;
     TP.dirty = false;
   };
   const { departures, ...rest } = details; // dates live in their own table
@@ -694,7 +732,7 @@ function toPublishedTrip(t) {
     photo: m.photo, alt: t.alt, gallery: [[img(m.photo), m.photo === GENERAL_PHOTO ? t.alt : m.name]], ownMountain: t.ownMountain,
     about: [`${t.type} to ${t.title} in ${t.place}, run by ${t.org}.`, "Ask the organizer about anything this page doesn't cover."],
     pickups: t.pickupTimes.filter(([p, tm]) => p && tm).map(([p, tm]) => ({ place: p, area: p, time: to12(tm), drop: "Same place" })),
-    itinerary: [], incl: t.incl, excl: t.excl, bring: "", who: t.who, tags: t.tags, joinGender: t.joinGender,
+    itinerary: [], incl: t.incl, excl: t.excl, bring: "", who: t.who, tags: t.tags, joinGender: t.joinGender, track: t.track,
   };
 }
 

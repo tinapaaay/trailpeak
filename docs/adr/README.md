@@ -23,6 +23,7 @@ One short file per technical decision: the context, the options, why one won, an
 | [017](017-date-cancel-cancels-bookings.md) | Cancelling a date cancels its bookings and marks DPs for refund | Accepted |
 | [018](018-offline-joiner-list.md) | The installed app keeps the upcoming joiner list on the organizer's phone (localStorage, cleared on sign-out); the service worker saves files, never data | Accepted |
 | [019](019-mountain-closures.md) | Closed mountains are recorded by the owner in the SQL editor; the database then refuses new seats and leaves existing bookings alone | Accepted for the pilot |
+| [020](020-trail-recordings.md) | An organizer's GPX file is read in the browser; a simplified route of up to 300 points is saved in the trip's details | Accepted for the pilot |
 
 Planned: map provider (parked).
 

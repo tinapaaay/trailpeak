@@ -444,7 +444,7 @@ try {
   await step("Post a trip: no photo picker or own policy, and the standard policy is listed", async () => {
     for (const q of ["", "?edit=receipt-test"]) {
       await org.goto(`${base}/organize.html${q}`); await settle(org);
-      is(await org.locator('input[type="file"], input[name="policy"], #policy-own').count(), 0, "controls that save nothing");
+      is(await org.locator('input[type="file"]:not(#gpx-file), input[name="policy"], #policy-own').count(), 0, "controls that save nothing");
       is(await org.locator("#f-policy li").count(), 4, "policy rules");
       has(await org.locator("#photo-hint").innerText(), /default photo|general trail photo/, "photo note");
     }
@@ -621,6 +621,59 @@ try {
     await press(p, "Camping"); is(await titles(p), "", "both tags"); has(await p.locator(".empty").innerText(), /fewer tags/, "hint");
     await p.locator("#reset").click(); is(await titles(p), "easy1 hard1 receipt-test", "after clearing");
     is(await p.locator('#tag-filters [aria-pressed="true"]').count(), 0, "tags still on");
+  });
+  // ---- Trail recordings (TP-036)
+  // A loop: 1,200 points, up 300 m and down again. ele: height for point i, or null for none.
+  const gpx = ({ n = 1200, ele = i => 500 + 300 * Math.sin(Math.PI * i / (n - 1)), lat = 14.04, head = "", time = true } = {}) => `<?xml version="1.0"?>${head}<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Home to summit</name><trkseg>${Array.from({ length: n }, (_, i) => {
+    const a = 2 * Math.PI * i / (n - 1), h = ele(i); return `<trkpt lat="${(lat + 0.01 * Math.sin(a)).toFixed(6)}" lon="${(120.8 + 0.01 * Math.cos(a)).toFixed(6)}">${h === null ? "" : `<ele>${h.toFixed(1)}</ele>`}${time ? `<time>2026-11-30T${String(20 + Math.floor(i / 600)).padStart(2, "0")}:15:00Z</time>` : ""}</trkpt>`; }).join("")}</trkseg></trk></gpx>`;
+  const put = async (p, text, name = "hike.gpx") => { await p.locator("#gpx-file").setInputFiles({ name, mimeType: "application/gpx+xml", buffer: Buffer.from(text) }); await p.waitForTimeout(400); return p.locator("#gpx-msg").innerText(); };
+  const lines = async l => (await l.innerText()).replace(/\s+/g, " ");
+  let savedTrack;
+  await step("GPX: read and previewed on the device, needs permission, then saved small and without times", async () => {
+    let sent; const p = await open({ answer: q => { if (q.table === "trips" && q.update) { sent = q.update.details; return { data: null, error: null }; } } }), out = [];
+    p.on("request", r => out.push(r.postData() || ""));
+    await p.goto(`${base}/organize.html?edit=receipt-test`); await settle(p);
+    is(await p.locator("#gpx-ok-row").isVisible(), false, "permission box before a file");
+    has(await put(p, gpx()), /Recording read.*everyone can see it/, "message");
+    has(await lines(p.locator("#gpx-preview")), /Distance 6\.9 km Total climb 30\d m Highest 800 MASL Lowest 500 MASL/i, "preview");
+    if (out.some(t => /trkpt|120\.8/.test(t))) throw new Error("the file left the device before saving");
+    await p.locator("#contact").fill("0917 123 4567"); await p.locator("#excl button", { hasText: "Meals" }).click(); await p.evaluate(() => { lists.who.on = ["Couples"]; });
+    await p.locator('button[form="form"]').click(); has(await p.locator("#publish-note").innerText(), /1 section needs fixing: Trail recording/, "without permission"); is(sent, undefined, "saved");
+    await p.locator("#gpx-ok").check(); await p.locator('button[form="form"]').click(); await p.getByText("Changes saved").waitFor();
+    savedTrack = sent.track; const text = JSON.stringify(savedTrack);
+    is(savedTrack.recorded, "2026-12-01", "date in Manila"); if (savedTrack.points.length > 300 || text.length > 12000) throw new Error(`${savedTrack.points.length} points, ${text.length} characters`);
+    if (/T2\d:|Home to summit/.test(text)) throw new Error("times or the file's name were saved");
+    // Replace, then remove.
+    has(await put(p, "not a gpx"), /isn't a GPX file.*Your current recording is still here/, "a bad replacement"); is(await p.locator("#gpx-preview").isVisible(), true, "preview kept");
+    await put(p, gpx({ lat: 14.1, ele: () => null })); is(await p.locator("#gpx-ok").isChecked(), false, "permission asked again");
+    has(await p.locator("#gpx-msg").innerText(), /no height, so no climb or height chart/, "no heights"); is(await p.locator(".trk-chart").count(), 0, "chart");
+    await p.locator("#gpx-remove").click(); is(await focused(p), "gpx-file", "focus"); await p.locator('button[form="form"]').click(); await p.getByText("Changes saved").waitFor(); is(sent.track, null, "after removing");
+  });
+  await step("GPX: a shaky recording doesn't make the hike longer or higher", async () => {
+    const p = await open(); await p.goto(`${base}/organize.html`); await settle(p);
+    const read = text => p.evaluate(t => { const { track } = readGpx(t, "2026-12-24"); return [track.km, track.gain]; }, text);
+    let k = 1; const shake = d => ((k = k * 16807 % 2147483647) / 2147483647 - 0.5) * 2 * d;   // the same "random" wobble every run
+    const [km, gain] = await read(gpx({ n: 12000 })), [km2, gain2] = await read(gpx({ n: 12000 }).replace(/(lat|lon)="([\d.]+)"/g, (_, a, v) => `${a}="${(Number(v) + shake(0.00001)).toFixed(6)}"`).replace(/<ele>([\d.]+)/g, (_, v) => `<ele>${(Number(v) + shake(1)).toFixed(1)}`));
+    if (Math.abs(km - 6.9) > 0.1 || Math.abs(km2 / km - 1) > 0.1 || Math.abs(gain2 / gain - 1) > 0.1) throw new Error(`steady ${km} km, ${gain} m; shaky ${km2} km, ${gain2} m`);
+  });
+  await step("GPX: files that aren't a hike are refused with the reason", async () => {
+    const p = await open(); await p.goto(`${base}/organize.html`); await settle(p);
+    for (const [text, re, name] of [["x", /ends in \.gpx/, "photo.jpg"], ["", /isn't a GPX/], ["<gpx></gpx>", /no recorded route/], [gpx({ n: 5 }), /no recorded route/], [gpx({ lat: 35.6 }), /outside the Philippines/],
+      [gpx({ head: '<!DOCTYPE gpx [<!ENTITY a "b">]>' }), /wasn't opened/], [gpx().replace(/lat="14\.04\d+"/, 'lat="abc"'), /positions are damaged/], [" ".repeat(10 * 1024 * 1024 + 1), /larger than 10 MB/]]) {
+      has(await put(p, text, name), re, name || text.slice(0, 40)); is(await p.locator("#gpx-preview").isVisible(), false, "preview");
+    }
+    await put(p, gpx({ ele: i => i === 600 ? null : 500 + i / 4, time: false })); is(await p.locator(".trk-chart").count(), 0, "chart with one height missing");
+  });
+  await step("GPX: the trip page shows who shared it, and the download is a real GPX file", async () => {
+    const p = await open({ query: J, width: 375, answer: tagged({ "receipt-test": { track: savedTrack }, bad: { track: { ...savedTrack, km: "<img src=x>" } } }) });
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    const sec = await lines(p.locator("#track-sec")); has(sec, /Recorded and shared by .+, on Tue, Dec 1.*TrailPeak hasn't checked it\..*For planning only\./, "source"); has(sec, /Reaches its highest point, 800 MASL, after 3\.\d km/, "summary");
+    const plot = p.locator("#track .trk-plot"); await plot.scrollIntoViewIfNeeded(); await plot.hover(); has(await p.locator(".trk-read").innerText(), /^3\.\d km: 80\d|^3\.\d km: 79\d/, "readout");
+    is(await p.evaluate(() => document.documentElement.scrollWidth), 375, "page width");
+    const [file] = await Promise.all([p.waitForEvent("download"), p.locator("#track-dl").click()]); is(file.suggestedFilename(), "receipt-test.gpx", "name");
+    const back = await p.evaluate(async text => { const r = readGpx(text, "2026-12-24"); return r.track && [r.track.km, r.track.gain, r.track.high]; }, await (async () => { const s = await file.createReadStream(); let t = ""; for await (const c of s) t += c; return t; })());
+    if (!back || Math.abs(back[0] - savedTrack.km) > 0.35 || Math.abs(back[1] - savedTrack.gain) > 15) throw new Error("read back: " + back);
+    await p.goto(`${base}/faq.html${J}`); await p.goto(`${base}/trip.html${J}#bad`); await settle(p); is(await p.locator("#track-sec").isVisible(), false, "a damaged recording");
   });
   await step("Tags: made-up ones are dropped, and with none in use there's no tag row", async () => {
     const p = await open({ query: J, answer: tagged({ "receipt-test": { tags: ["<img src=x>", "Safe for everyone"] }, other: { tags: "Camping" } }) });
