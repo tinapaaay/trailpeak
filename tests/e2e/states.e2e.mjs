@@ -450,6 +450,10 @@ try {
     has(await joiner.locator("#responsibilities + p").innerText(), /doesn't run trips/, "who runs the trip");
     is(await joiner.getByRole("heading", { name: /Demo: not a real check/ }).count(), 1, "demo checks explained");
   });
+  await step("Terms: payments go straight to the organizer, and nothing calls them simulated", async () => {
+    await joiner.goto(`${base}/terms.html${J}`); const text = await joiner.locator("main").innerText();
+    has(text, /directly to the organizer by GCash or Maya/, "how payment works"); is(/simulated/i.test(text), false, "says simulated");
+  });
 
   // ---- Post a trip offers only what is saved
   await step("Post a trip: no photo picker or own policy, and the standard policy is listed", async () => {
