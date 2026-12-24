@@ -675,6 +675,30 @@ try {
     if (!back || Math.abs(back[0] - savedTrack.km) > 0.35 || Math.abs(back[1] - savedTrack.gain) > 15) throw new Error("read back: " + back);
     await p.goto(`${base}/faq.html${J}`); await p.goto(`${base}/trip.html${J}#bad`); await settle(p); is(await p.locator("#track-sec").isVisible(), false, "a damaged recording");
   });
+  // ---- Pick-ups near you (TP-038)
+  const spots = tagged({ "receipt-test": { pickups: [{ place: "Cubao, near the terminals", time: "2:00 AM" }, { place: "Alabang", time: "3:00 AM" }] }, far: { pickups: [{ place: "Batangas Port", time: "4:00 AM" }, { place: "Aling Nena's store", time: "4:30 AM" }] } });
+  const nearList = p => p.locator("#near-list button").allInnerTexts().then(l => l.map(x => x.replace(/\s+/g, " ")).join(" | "));
+  await step("Near you: asked only after a tap, sorted by distance, and the position never leaves the page", async () => {
+    const p = await open({ query: J, answer: spots, width: 375 }), sent = [];
+    await p.addInitScript(() => { window.__asks = 0; const real = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation); navigator.geolocation.getCurrentPosition = (...a) => { window.__asks++; real(...a); }; });
+    await p.context().grantPermissions(["geolocation"]); await p.context().setGeolocation({ latitude: 14.612345, longitude: 121.054321 });
+    p.on("request", r => sent.push(r.url() + (r.postData() || "")));
+    await p.goto(`${base}/index.html${J}`); await settle(p); await p.locator("#near summary").click();
+    is(await p.evaluate(() => window.__asks), 0, "asks before the tap");
+    await p.locator("#near-me").click(); await p.locator("#near-list button").first().waitFor();
+    is(await nearList(p), "Cubao less than 1 km | Alabang about 21 km | Batangas Port about 95 km", "list");
+    has(await p.locator("#near-foot").innerText(), /straight lines, not road distance or travel time\. No distance for: Aling Nena's store\./, "note");
+    await p.locator("#near-list button").nth(2).click(); is(await titles(p), "far", "trips after choosing"); is(await p.locator("#pickup").inputValue(), "Batangas Port", "menu"); is(await focused(p), "results-title", "focus");
+    await p.waitForTimeout(500);
+    const kept = await p.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
+    for (const secret of ["14.61", "121.05"]) { if (sent.some(s => s.includes(secret))) throw new Error("sent: " + secret); if (kept.includes(secret)) throw new Error("saved: " + secret); }
+  });
+  await step("Near you: with location declined, choosing an area works", async () => {
+    const p = await open({ query: J, answer: spots });
+    await p.locator("#near summary").click(); await p.locator("#near-me").click();
+    await p.locator("#near-msg", { hasText: "choose your area instead" }).waitFor(); is(await p.locator("#near-list").isVisible(), false, "list");
+    await p.locator("#near-area").selectOption("Muntinlupa"); has(await nearList(p), /^Alabang about 2 km \| Cubao about 24 km/, "list"); has(await p.locator("#near-msg").innerText(), /nearest to the center of Muntinlupa/, "message");
+  });
   await step("Tags: made-up ones are dropped, and with none in use there's no tag row", async () => {
     const p = await open({ query: J, answer: tagged({ "receipt-test": { tags: ["<img src=x>", "Safe for everyone"] }, other: { tags: "Camping" } }) });
     is(await p.locator("#tag-filters").isVisible(), false, "row"); is(await p.locator("#tag-note").isVisible(), false, "note"); is(await p.locator(".trip-tags").count(), 0, "card tags");

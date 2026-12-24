@@ -263,6 +263,21 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 #track-src, .trk-warn { margin-top: var(--space-md); }
 #track-dl { margin-top: var(--space-md); }
 @media (max-width: 767px) { .trk-draw { grid-template-columns: minmax(0, 1fr); padding: var(--space-md); } }
+/* Pick-ups near you (search page) */
+.near { margin-bottom: var(--space-lg); }
+.near summary { display: inline-flex; align-items: center; gap: var(--space-sm); min-height: 44px; font-weight: 700; color: var(--color-primary); cursor: pointer; list-style: none; text-decoration: underline; }
+.near summary::-webkit-details-marker { display: none; }
+.near-body { display: grid; gap: var(--space-md); margin-top: var(--space-sm); padding: var(--space-lg); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--rounded-lg); }
+.near-ask { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-md); }
+.near-ask .btn { min-height: 52px; }
+.near-or { color: var(--color-secondary); padding-bottom: var(--space-md); }
+.near-area { display: grid; gap: var(--space-xs); flex: 0 1 280px; }
+.near-area select { min-height: 52px; width: 100%; padding: 0 var(--space-md); font: 400 17px/1.4 var(--font-body); color: var(--color-on-surface); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--rounded-md); }
+.near-note, .near-msg { font-size: 15px; }
+.near-note { color: var(--color-secondary); }
+.near-msg:empty { display: none; }
+.near-list { display: flex; flex-wrap: wrap; gap: var(--space-sm); list-style: none; margin: 0; padding: 0; }
+.near-list[hidden] { display: none; }
 .tag-note { color: var(--color-secondary); font-size: 15px; margin: calc(var(--space-sm) - var(--space-lg)) 0 var(--space-lg); }
 
 /* Trip tags on cards and the trip page: plain labels, never a difficulty color */
