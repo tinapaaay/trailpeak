@@ -21,7 +21,7 @@ const errors = [];
 // One named step: a failure is reported and the next step still runs.
 const step = async (name, fn) => { try { await fn(); check(name, true); } catch (e) { check(name, false, e.message.split("\n")[0]); } };
 const see = async (page, re) => {
-  try { await page.waitForFunction(src => new RegExp(src, "i").test(document.body.innerText), re.source, { timeout: 15000 }); }
+  try { await page.waitForFunction(src => new RegExp(src, "i").test(document.body?.innerText || ""), re.source, { timeout: 15000 }); }
   catch { throw new Error(`Expected ${re}; on screen: ${await page.evaluate(() => [...document.querySelectorAll(".error:not([hidden]),[role=alert]")].map(e => e.innerText).filter(Boolean).join(" | ").slice(0, 200))}`); }
 };
 

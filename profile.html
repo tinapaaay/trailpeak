@@ -140,6 +140,7 @@
         <p class="error" id="pf-err" role="alert" tabindex="-1" hidden><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span></span></p>
         <div class="pf-actions">
           <button type="submit" class="btn btn-primary label-caps" id="pf-save">Save profile</button>
+          <a class="btn btn-secondary label-caps" id="pf-back" href="reserve.html" hidden>Back to your booking</a>
           <p class="note" id="pf-saved" role="status"></p>
         </div>
         <p class="note">Changes fill in your next bookings. Past bookings keep the details you sent.</p>
@@ -162,6 +163,7 @@ const $ = id => document.getElementById(id);
 const user = getUser();
 if (!user) { rememberNext("profile.html"); location.replace("signin.html"); }
 else fill(user);
+$("pf-back").hidden = !getPending()?.draft;   // came from "Edit in profile" on the reserve page
 
 function fill(u) {
   $("pf-name").textContent = u.name || "";

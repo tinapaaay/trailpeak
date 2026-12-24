@@ -19,6 +19,8 @@ function clearLocalAccount() {
       localStorage.removeItem(typeof TP_BOOKINGS_KEY !== "undefined" ? TP_BOOKINGS_KEY : "trailpeak.bookings");
       localStorage.removeItem(typeof TP_REVIEWS_KEY !== "undefined" ? TP_REVIEWS_KEY : "trailpeak.reviews");
       localStorage.removeItem(TP_OFFLINE_KEY);   // the offline joiner list never outlives the sign-in
+      const pending = getPending();   // nor do joiner names typed on the reserve page (TP-058)
+      if (pending?.draft) { delete pending.draft; setPending(pending); }
     }
     const toRemove = [];
     const len = Number(localStorage.length) || 0;
