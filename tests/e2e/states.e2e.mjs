@@ -242,6 +242,9 @@ try {
       : { data: { id: "10000000-0000-0000-0000-000000000003", name: "Test Joiner", phone: "", role: "joiner" }, error: null } });
     // The fake sign-in has no onAuthStateChange, which this page listens to.
     await p.route("**/config.js", async r => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replace("auth:{getSession", "auth:{onAuthStateChange:()=>{},getSession") }); });
+    // Saving goes on to index.html, without the joiner setting: there the two fake accounts differ, so the
+    // page keeps reloading and can interrupt the next visit. Only arriving matters here, so it's an empty page.
+    await p.route(/\/index\.html$/, r => r.fulfill({ contentType: "text/html", body: "<title>Search</title>" }));
     for (const number of [...wrong, ...typed]) {
       await p.goto(`${base}/signin.html${J}`); await p.locator("#pphone").waitFor();
       await p.locator("#pphone").fill(number); await p.locator("#agree").check();
