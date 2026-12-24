@@ -271,10 +271,25 @@ function start() {
   const err = msg => { $("err").hidden = !msg; $("err").querySelector("span").textContent = msg || ""; };
 
   renderTotals();
-  renderJoiners();
+  // Back from "Edit in profile": put what they had typed back. The age, the mobile number, and an
+  // emergency contact they hadn't changed for this trip, come fresh from the profile.
+  const draft = p.draft;
+  if (draft) {
+    delete p.draft; setPending(p);
+    emEditing = !!draft.emEditing;
+    renderJoiners(draft.companions, emEditing || !user.emergency ? draft.emergency : user.emergency, { ...draft.booker, age: user.ageGroup || draft.booker?.age });
+    if (emEditing || !user.emergency) $("rv-esave").checked = !!draft.saveEm;
+    $("listme").checked = !!draft.listed;
+    const w = [...document.querySelectorAll('input[name="wallet"]')].find(i => i.value === draft.wallet); if (w) w.checked = true;
+  } else renderJoiners();
 
   $("jd-box").addEventListener("click", e => {
     if (e.target.closest("[data-em-edit]")) { emEditing = true; return; }
+    if (e.target.closest("a.jd-you-link")) {   // "Edit in profile": keep what's typed, in this tab only
+      p.draft = { ...snapshotJoinerFields("rv", size), emEditing, saveEm: !!$("rv-esave")?.checked,
+        listed: $("listme").checked, wallet: document.querySelector('input[name="wallet"]:checked')?.value };
+      setPending(p); return;
+    }
     if (e.target.closest("#rv-add")) {
       const left = slotsLeft(T, p.date);
       if (size >= left) {

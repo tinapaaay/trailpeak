@@ -327,6 +327,48 @@ try {
     }
   });
 
+  // ---- Profile details on the reserve page (TP-058)
+  // One made-up profile, changed by saves like the real one. booked: what the reserve page sends.
+  const withProfile = async (profile, width) => {
+    const box = { profile: { id: "10000000-0000-0000-0000-000000000003", name: "Test Joiner", phone: saved, role: "joiner", ...profile }, booked: null, saves: [] };
+    const p = await open({ query: J, width, answer: q => q.name === "book_trip" ? (box.booked = q.args, { data: { ref: "TP-LOCAL" }, error: null })
+      : q.table !== "profiles" ? undefined : q.update ? (box.saves.push(q.update), Object.assign(box.profile, q.update), { data: null, error: null }) : { data: box.profile, error: null } });
+    await p.evaluate(() => sessionStorage.setItem("trailpeak.pending", JSON.stringify({ tripId: "receipt-test", date: "2099-01-01", size: 2, pickup: 0 })));
+    await p.goto(`${base}/reserve.html${J}`); await settle(p);
+    return { p, box };
+  };
+  const rosa = { name: "Rosa Reyes", relation: "Mother", phone: "+63 918 765 4321" };
+  await step("Reserve: the profile's age and emergency contact go into the booking without asking again", async () => {
+    const { p, box } = await withProfile({ age_group: "adult", emergency: rosa });
+    has(await p.locator(".jd-you").first().innerText(), /You\s+Test Joiner · 18 or older/, "Joiner 1 card");
+    is(await p.locator("select#rv-a1").count(), 0, "age question"); is(await p.locator("#rv-en").isVisible(), false, "contact fields");
+    await p.locator("#rv-n2").fill("Ana Cruz"); await p.locator("#agree").check(); await p.locator("#pay-btn").click(); await p.locator("#done").waitFor();
+    is(box.booked.p_booker.age, "adult", "age"); is(JSON.stringify(box.booked.p_emergency), JSON.stringify(rosa), "contact"); is(box.saves.length, 0, "profile saves");
+  });
+  await step("Reserve: someone else for one trip leaves the profile alone unless the box is ticked", async () => {
+    for (const keep of [false, true]) {
+      const { p, box } = await withProfile({ age_group: "adult", emergency: rosa });
+      await p.locator("[data-em-edit]").click(); is(await focused(p), "rv-en", "focus"); is(await p.locator("#rv-esave").isChecked(), false, "ticked at first");
+      await p.locator("#rv-en").fill("Leo Cruz"); if (keep) await p.locator("#rv-esave").check();
+      await p.locator("#rv-n2").fill("Ana Cruz"); await p.locator("#agree").check(); await p.locator("#pay-btn").click(); await p.locator("#done").waitFor(); await p.waitForTimeout(300);
+      is(box.booked.p_emergency.name, "Leo Cruz", "booking"); is(box.profile.emergency.name, keep ? "Leo Cruz" : "Rosa Reyes", `profile, box ${keep ? "ticked" : "not ticked"}`);
+    }
+  });
+  await step("Edit in profile and back: typed joiners are kept, the new age is used, signing out clears them", async () => {
+    const { p, box } = await withProfile({ age_group: "adult", emergency: rosa }, 375);
+    await p.locator("#rv-n2").fill("Ana Cruz"); await p.locator("#rv-m2").fill("9170000000"); await p.locator("#listme").check();
+    await p.route(/\/profile\.html$/, r => r.fulfill({ contentType: "text/html", body: "<title>Profile</title>" }));   // the link drops the test's joiner setting
+    await p.locator("a.jd-you-link").click(); await p.waitForURL(/profile\.html/);
+    await p.goto(`${base}/profile.html${J}`); await settle(p);
+    await p.locator("#pf-back").waitFor(); await p.locator("#p-age").selectOption("minor"); await p.locator("#p-mob").fill("9190000000"); await p.locator("#pf-save").click();
+    await p.locator("#pf-saved", { hasText: "Saved." }).waitFor(); is(box.saves.at(-1).age_group, "minor", "saved age");
+    await p.goto(`${base}/reserve.html${J}`); await settle(p);
+    is(await p.locator("#rv-n2").inputValue(), "Ana Cruz", "name"); is(await p.locator("#wnum").inputValue(), "9190000000", "number changed in the profile"); is(await p.locator("#rv-m2").inputValue(), "9170000000", "mobile"); is(await p.locator("#listme").isChecked(), true, "listed box");
+    has(await p.locator(".jd-you").first().innerText(), /Under 18/, "age on the card"); is(await p.locator("#rv-gbox1").isVisible(), true, "guardian question");
+    await p.goto(`${base}/profile.html${J}`); await settle(p); is(await p.locator("#pf-back").isVisible(), false, "Back link once used");
+    is(await p.evaluate(() => { setPending({ ...getPending(), draft: { companions: [{ name: "Ana" }] } }); clearLocalAccount(); return JSON.stringify(getPending()).includes("Ana"); }), false, "names left after signing out");
+  });
+
   // ---- The trip page's Reserve button
   await step("Trip: a tap on Reserve isn't lost when the page's data arrives just after it", async () => {
     const p = await open({ query: J });
