@@ -2,12 +2,12 @@
 // runs the schema twice, then follows the issue's test plan plus permissions and history.
 import { PGlite } from "@electric-sql/pglite";
 import fs from "fs";
-import { execFileSync } from "child_process";
+import { oldSchema } from "./old-schema.mjs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const base = execFileSync("git", ["show", "058aeeb:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
+const base = oldSchema("058aeeb");
 const db = new PGlite();
 const A = "aaaaaaaa-0000-0000-0000-000000000001", C = "cccccccc-0000-0000-0000-000000000003", J = "b0000000-0000-0000-0000-000000000001";
 await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;

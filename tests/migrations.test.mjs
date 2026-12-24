@@ -2,6 +2,7 @@
 // ledger, applied once and in order; schema.sql is a generated, read-only snapshot.
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
+import { oldSchema } from "./old-schema.mjs";
 import { PGlite } from "@electric-sql/pglite";
 import { migrate, migrationFiles, readMigration, versionOf, applied } from "./migrations.mjs";
 import { snapshot } from "./snapshot.mjs";
@@ -89,7 +90,7 @@ await db2.close();
 // ---- 5. Staging and live: 0001 on an existing project ------------------------------------
 // Both already have an older copy of the old schema.sql (here: the version before TP-068).
 const old = await fresh();
-await old.exec(execFileSync("git", ["show", "6f40b7c:supabase/schema.sql"], { cwd: root, encoding: "utf8" }));
+await old.exec(oldSchema("6f40b7c"));
 await old.exec(`insert into auth.users (id) values ('d0000000-0000-0000-0000-00000000000d');
   insert into public.trips (id, organizer_id, org_name, details) values ('t-1','d0000000-0000-0000-0000-00000000000d','Org','{"title":"T","fee":1500,"dp":500}');`);
 check("Pasting 0001 on an existing project works", (await paste(old, readMigration(files[0]))) === null);

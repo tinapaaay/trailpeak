@@ -3,12 +3,12 @@
 // Prints a role-by-operation matrix: "rows/fields" seen, or "denied".
 import { PGlite } from "@electric-sql/pglite";
 import fs from "fs";
-import { execFileSync } from "child_process";
+import { oldSchema } from "./old-schema.mjs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { migrate } from "./migrations.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const base = execFileSync("git", ["show", "7f7abc4:supabase/schema.sql"], { cwd: root, encoding: "utf8" });
+const base = oldSchema("7f7abc4");
 const db = new PGlite();
 const U = { A: "a0000000-0000-0000-0000-00000000000a", B: "b0000000-0000-0000-0000-00000000000b", C: "c0000000-0000-0000-0000-00000000000c",
             D: "d0000000-0000-0000-0000-00000000000d", E: "e0000000-0000-0000-0000-00000000000e", F: "f0000000-0000-0000-0000-00000000000f" };
