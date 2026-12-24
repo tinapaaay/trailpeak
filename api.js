@@ -54,6 +54,20 @@ const TRIP_TAGS = ["Beginner-friendly", "Sunrise", "Sea of clouds", "River or fa
 // Trip details are free-form JSON an organizer's browser saved, so never trust their shape: numbers
 // must be numbers, choices must be known choices, photos must be plain ids or https links, and
 // page-only fields can't be planted. Pages still escape all text when they draw it.
+// A trail recording (TP-036, gpx.js): numbers in the right ranges only, or no recording at all.
+function tpCleanTrack(t) {
+  const num = (v, lo, hi) => typeof v === "number" && v >= lo && v <= hi, day = v => /^\d{4}-\d\d-\d\d$/.test(v || "") && !Number.isNaN(new Date(v).getTime()) ? v : null;
+  if (!t || typeof t !== "object" || !Array.isArray(t.points) || t.points.length < 2 || t.points.length > 400) return null;
+  const heights = [t.gain, t.high, t.low].every(v => num(v, -100, 20000));
+  let km = 0;
+  for (const p of t.points) {
+    if (!Array.isArray(p) || !num(p[0], 4, 22) || !num(p[1], 116, 127) || !num(p[3], km, 200) || (heights && !num(p[2], -100, 3500))) return null;
+    km = p[3];
+  }
+  if (!num(t.km, 0.1, 200)) return null;
+  const breaks = (Array.isArray(t.breaks) ? t.breaks : []).filter((b, i, all) => Number.isInteger(b) && b > (all[i - 1] ?? 0) && b < t.points.length);
+  return { points: t.points.map(p => [p[0], p[1], heights ? p[2] : null, p[3]]), breaks, km: t.km, gain: heights ? t.gain : null, high: heights ? t.high : null, low: heights ? t.low : null, recorded: day(t.recorded), added: day(t.added) };
+}
 const TP_NUM_FIELDS = ["fee", "dp", "group", "masl", "score", "reviews", "rating", "orgTrips"];
 function tpCleanDetails(raw) {
   const d = { ...(raw && typeof raw === "object" ? raw : {}) };
@@ -66,6 +80,7 @@ function tpCleanDetails(raw) {
   if (!/^[\w-]{1,100}$/.test(d.photo || "")) d.photo = "";
   const list = v => Array.isArray(v) ? v : [];
   d.tags = TRIP_TAGS.filter(t => list(d.tags).includes(t));   // known tags only, always in the same order
+  d.track = tpCleanTrack(d.track);
   d.gallery = list(d.gallery).filter(g => Array.isArray(g) && /^https:\/\//.test(g[0] || ""));
   d.pickups = list(d.pickups).filter(p => p && typeof p === "object");
   d.reviewList = list(d.reviewList).filter(r => Array.isArray(r) && !Number.isNaN(new Date(r[1]).getTime()))

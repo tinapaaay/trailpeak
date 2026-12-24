@@ -229,6 +229,40 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 .filter[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-neutral); }
 
+/* Trail recordings (Post a trip and the trip page) */
+.gpx-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.gpx-row:has(input:focus-visible) .gpx-pick { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+.gpx-ok { display: flex; gap: var(--space-sm); align-items: flex-start; padding: var(--space-sm) 0; min-height: 44px; cursor: pointer; }
+.gpx-ok[hidden] { display: none; }
+.gpx-ok input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--color-primary); }
+#gpx-msg:empty { display: none; }
+.trk { display: grid; gap: var(--space-md); }
+.trk[hidden] { display: none; }
+.trk figure { margin: 0; }
+.trk figcaption, .trk-stats dt, .trk-x, .trk-key { color: var(--color-secondary); font-size: 15px; }
+.trk-stats { display: flex; flex-wrap: wrap; gap: var(--space-md) var(--space-xl); margin: 0; }
+.trk-stats dd { margin: 0; font: 700 20px/1.3 var(--font-body); font-feature-settings: "tnum" 1; }
+.trk-draw { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-lg); padding: var(--space-lg); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--rounded-lg); }
+.trk-map svg { display: block; width: 100%; max-width: 180px; height: auto; }
+.trk-map path { fill: none; stroke: var(--color-primary); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.trk-map circle { stroke: var(--color-surface); stroke-width: 1; }
+.trk .start { fill: var(--color-primary); background: var(--color-primary); } .trk .end { fill: var(--color-tertiary); background: var(--color-tertiary); }
+.trk-key { display: flex; gap: var(--space-md); }
+.trk-key span { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.trk-key i { width: 10px; height: 10px; border-radius: 50%; corner-shape: round; }
+.trk-plot { position: relative; height: 160px; margin-top: var(--space-sm); border-top: 1px solid var(--color-hairline); border-bottom: 1px solid var(--color-border); touch-action: pan-y; cursor: crosshair; }
+.trk-plot svg { display: block; width: 100%; height: 100%; }
+.trk-plot .line { fill: none; stroke: var(--color-primary); stroke-width: 2px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.trk-plot .wash { fill: var(--color-primary); opacity: .1; }
+.trk-y { position: absolute; left: 0; top: 0; color: var(--color-secondary); font-size: 14px; pointer-events: none; }
+.trk-y.low { top: auto; bottom: 0; }
+.trk-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--color-on-surface); pointer-events: none; }
+.trk-x { display: flex; justify-content: space-between; gap: var(--space-sm); margin-top: var(--space-xs); font-feature-settings: "tnum" 1; }
+.trk-read { color: var(--color-on-surface); font-weight: 700; }
+.trk-steps { margin: 0; padding-left: 20px; }
+#track-src, .trk-warn { margin-top: var(--space-md); }
+#track-dl { margin-top: var(--space-md); }
+@media (max-width: 767px) { .trk-draw { grid-template-columns: minmax(0, 1fr); padding: var(--space-md); } }
 /* Pick-ups near you (search page) */
 .near { margin-bottom: var(--space-lg); }
 .near summary { display: inline-flex; align-items: center; gap: var(--space-sm); min-height: 44px; font-weight: 700; color: var(--color-primary); cursor: pointer; list-style: none; text-decoration: underline; }
