@@ -242,6 +242,9 @@ try {
       : { data: { id: "10000000-0000-0000-0000-000000000003", name: "Test Joiner", phone: "", role: "joiner" }, error: null } });
     // The fake sign-in has no onAuthStateChange, which this page listens to.
     await p.route("**/config.js", async r => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replace("auth:{getSession", "auth:{onAuthStateChange:()=>{},getSession") }); });
+    // Saving goes on to index.html, without the joiner setting: there the two fake accounts differ, so the
+    // page keeps reloading and can interrupt the next visit. Only arriving matters here, so it's an empty page.
+    await p.route(/\/index\.html$/, r => r.fulfill({ contentType: "text/html", body: "<title>Search</title>" }));
     for (const number of [...wrong, ...typed]) {
       await p.goto(`${base}/signin.html${J}`); await p.locator("#pphone").waitFor();
       await p.locator("#pphone").fill(number); await p.locator("#agree").check();
@@ -464,6 +467,44 @@ try {
     await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p); await toJan(p); await jan(p).click(); await p.locator("#plus").click();
     is(await p.locator("#size").innerText(), "2", "joiners"); left = 1; await p.locator("#reserve").click(); await settle(p);
     has(p.url(), /trip\.html/, "must stay"); has(await p.locator("#reserve-note").innerText(), /Only 1 slot is left now/, "note");
+  });
+  // ---- Another date that fits the group (TP-047). days.left: slots per date; the rest of the fake data stays.
+  const datesPage = async (days, extra = {}) => {
+    const s = { days }, p = await open({ query: J, ...extra });
+    await p.route("**/test-api", async r => {
+      const q = JSON.parse(r.request().postData() || "{}");
+      if (q.name !== "all_slots") return r.fallback();
+      const a = await (await r.fetch()).json(), row = a.data.find(d => d.date === "2099-01-01");
+      a.data = Object.entries(s.days).map(([date, d]) => ({ ...row, date, left_count: d.left, capacity: 10, status: d.status || "open" }));
+      return r.fulfill({ json: a });
+    });
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p); await p.reload(); await settle(p);
+    return { s, p, others: p.locator("#others [data-other]") };
+  };
+  const offered = async o => (await o.evaluateAll(b => b.map(x => x.dataset.other))).join(" ");
+  await step("Full date: offers only dates that fit the group, and keeps the group size", async () => {
+    const { s, p, others } = await datesPage({ "2099-01-01": { left: 5 }, "2099-01-08": { left: 2 }, "2099-01-15": { left: 9, status: "closed" }, "2099-01-22": { left: 9, status: "cancelled" }, "2099-02-05": { left: 4 }, "2099-03-05": { left: 3 }, "2099-04-02": { left: 8 }, "2099-05-07": { left: 8 } });
+    is(await p.locator("#others").isVisible(), false, "offers with slots to spare");
+    await jan(p).click(); await p.locator("#plus").click(); await p.locator("#plus").click();
+    s.days["2099-01-01"].left = 0; await p.locator("#reserve").click(); await settle(p);
+    has(await p.locator("#reserve-note").innerText(), /This date is full/, "reason");
+    is(await offered(others), "2099-02-05 2099-03-05 2099-04-02", "dates"); has(await p.locator("#others").innerText(), /enough slots for 3/, "label");
+    await others.first().focus(); await p.keyboard.press("Enter");
+    has(await p.locator("#picked-date").innerText(), /Feb 5, 2099/, "date"); is(await p.locator("#size").innerText(), "3", "joiners");
+    is(await focused(p), "reserve", "focus"); is(await p.locator("#reserve").getAttribute("aria-disabled"), "false", "Reserve off");
+    has(await p.locator("#cal-month").innerText(), /February/i, "calendar"); is(await p.locator("#others").isVisible(), false, "offers after picking");
+    await p.locator("#reserve").click(); await p.waitForURL(/reserve\.html/); await settle(p);
+    has(await p.locator("#sum-lines").innerText(), /Joiners\s*3/, "reserve page");
+  });
+  await step("Group at the date's limit: offers dates with more slots, never a closed mountain's", async () => {
+    const { p, others } = await datesPage({ "2099-01-01": { left: 9 }, "2099-02-05": { left: 2 }, "2099-03-05": { left: 2 }, "2099-04-02": { left: 6 } }, { answer: closed });
+    is(await offered(others), "", "offers before the limit"); await p.locator("#plus").click();
+    is(await offered(others), "2099-04-02", "dates"); has(await p.locator("#others").innerText(), /Need more slots/, "label");
+    await p.locator("#minus").click(); is(await p.locator("#others").isVisible(), false, "offers below the limit");
+  });
+  await step("Every date full: says so and points to the organizer", async () => {
+    const { p, others } = await datesPage({ "2099-01-01": { left: 0 }, "2099-02-05": { left: 0 } });
+    is(await others.count(), 0, "dates"); has(await p.locator("#others").innerText(), /No other open dates yet.*Ask the organizer/, "line");
   });
   await step("Trip: a tap before fresh data arrives doesn't keep a closed date bookable", async () => {
     const { live, p } = await livePage(); live.shut = true; live.hold = () => 1000;

@@ -189,6 +189,11 @@
 .btn-on-dark:hover { background: var(--color-neutral); }
 .fine { font-size: 15px; line-height: 1.5; color: var(--color-border); }
 .book .fine a { color: var(--color-surface); }
+.others { display: grid; gap: var(--space-sm); }
+.others[hidden] { display: none; }
+.others button { min-height: 44px; border: 0; border-radius: var(--rounded-md); padding: var(--space-sm) var(--space-md); background: var(--color-surface); color: var(--color-on-surface); font: 400 17px/1.4 var(--font-body); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-md); text-align: left; cursor: pointer; }
+.others button:hover { background: var(--color-neutral); }
+.others button strong { color: var(--color-primary); }
 
 /* Phone: fixed bar at the bottom that jumps to the booking panel */
 .mobile-bar { display: none; }
@@ -405,6 +410,7 @@
       <a class="btn btn-on-dark label-caps" href="reserve.html" id="reserve" hidden>Reserve</a>
       <p class="fine" id="dp-note"></p>
       <p class="fine" id="reserve-note" aria-live="polite"></p>
+      <div class="others" id="others" role="group" aria-labelledby="others-label" hidden></div>
     </aside>
   </div>
 </main>
@@ -448,7 +454,8 @@ Object.keys(T.departures).forEach(d => { T.departures[d] = slotsLeft(T, d); });
 // Only today and later can be booked; past dates show as plain days.
 let dates = Object.keys(T.departures).filter(d => !isPastDate(d)).sort();
 let picked = dates.find(d => T.departures[d] > 0) || dates[0];
-let size = 1;
+// want: the group size the visitor asked for. size can be cut down to the slots left on a date.
+let size = 1, want = 1;
 let months = [...new Set(dates.map(d => d.slice(0, 7)))], chose = false;   // chose: the visitor picked this date themselves
 let month = (picked || todayIso()).slice(0, 7);
 
@@ -613,6 +620,34 @@ function whyNot() {
     : st === "full" ? "This date is full. Choose another date." : "";
 }
 
+// Other dates of this trip that fit the group (TP-047), up to three, nearest to the date shown.
+// Shown when that date can't be booked, or when the group is already as big as its slots allow.
+function renderOthers() {
+  const box = $("others"), why = whyNot(), left = T.departures[picked];
+  if (!isListed(T) || (!why && size < left)) { box.hidden = true; box.innerHTML = ""; return; }
+  const need = why ? want : Math.max(want, left + 1), away = d => Math.abs(new Date(d) - new Date(picked));
+  const fits = dates.filter(d => d !== picked && !T.trailClosed?.[d] && T.departures[d] >= need
+    && dateState(T.dateStatus?.[d] || "open", T.departures[d], d) === "open")
+    .sort((a, b) => away(a) - away(b)).slice(0, 3).sort();
+  const label = fits.length
+    ? want > size || (why && want > 1) ? `Dates with enough slots for ${want}:` : why ? "Other open dates:" : "Need more slots? These dates have more:"
+    : why ? `${want > 1 ? `No other date has ${want} open slots yet.` : "No other open dates yet."} Tap Ask the organizer on this page to ask about the next one.` : "";
+  const html = label && `<p class="fine" id="others-label">${label}</p>` + fits.map(d =>
+    `<button type="button" data-other="${d}"><strong>${nice(d)}</strong> <span>${T.departures[d]} ${T.departures[d] === 1 ? "slot" : "slots"} left</span></button>`).join("");
+  box.hidden = !html;
+  if (box.dataset.drawn === html && box.innerHTML) return;   // unchanged: keep keyboard focus where it is
+  const had = document.activeElement?.closest?.("[data-other]")?.dataset.other;
+  box.innerHTML = box.dataset.drawn = html;
+  if (had) (box.querySelector(`[data-other="${had}"]`) || $("reserve")).focus();
+}
+$("others").addEventListener("click", e => {
+  const d = e.target.closest("[data-other]")?.dataset.other;
+  if (!d) return;
+  picked = d; chose = true; month = d.slice(0, 7); size = want;
+  buildCalendar(); update(); announce();
+  $("reserve").focus();   // the button tapped is gone; Reserve is the next step
+});
+
 function update() {
   const left = T.departures[picked];
   size = Math.max(1, Math.min(size, left));
@@ -651,6 +686,7 @@ function update() {
       ? "Draft: only you can see this trip. Publish it from your dashboard to take bookings."
       : "This trip is archived and no longer takes bookings.";
   }
+  renderOthers();
   renderGoing();
 }
 
@@ -658,8 +694,8 @@ onPress("prev-month", () => { month = months[months.indexOf(month) - 1]; buildCa
 onPress("next-month", () => { month = months[months.indexOf(month) + 1]; buildCalendar(); });
 // Tell screen-reader users the new total when the joiner count changes.
 const announce = () => { $("announce").textContent = `${size} ${size === 1 ? "joiner" : "joiners"}. Pay ${peso(DP * size)} now, ${peso((FEE - DP) * size)} on meetup day.`; };
-onPress("minus", () => { size--; update(); announce(); });
-onPress("plus", () => { size++; update(); announce(); });
+onPress("minus", () => { want = --size; update(); announce(); });
+onPress("plus", () => { want = ++size; update(); announce(); });
 
 // Reserve: sign in first. Payment itself isn't built in this prototype.
 let checking = false;
