@@ -453,6 +453,7 @@ try {
   await step("Terms: payments go straight to the organizer, and nothing calls them simulated", async () => {
     await joiner.goto(`${base}/terms.html${J}`); const text = await joiner.locator("main").innerText();
     has(text, /directly to the organizer by GCash or Maya/, "how payment works"); is(/simulated/i.test(text), false, "says simulated");
+    await joiner.goto(`${base}/privacy.html${J}`); has(await joiner.locator("main .summary").innerText(), /or handle your payments/, "privacy summary");
   });
 
   // ---- Post a trip offers only what is saved
