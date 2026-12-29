@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>Terms of service · TrailPeak</title>
 <link rel="stylesheet" href="styles.css">
+<script src="lang.js"></script>
 <style>
 /* Policy pages: one readable column of plain text, 68 characters a line. */
 .policy { padding: var(--space-xl) 0 var(--space-xxl); max-width: 68ch; display: grid; gap: var(--space-md); }
@@ -45,6 +46,7 @@
   <article class="policy">
     <h1>Terms of service</h1>
     <p class="updated">Last updated December 24, 2026</p>
+    <p class="updated" lang="fil" translate="no" data-lang-note hidden>Salin ito sa Filipino para mas madaling maintindihan. Kung may pagkakaiba, ang bersiyong Ingles ang masusunod.</p>
     <div class="summary">
       <p><strong>In short:</strong> TrailPeak helps you find and reserve group hikes. Organizers run the trips and are responsible for them. You pay the organizer directly; TrailPeak never holds your money. TrailPeak is a prototype, so features may change. Hike safely and follow your guides.</p>
     </div>
@@ -98,6 +100,7 @@
   <div class="wrap"><a href="faq.html">FAQ</a> · <a href="privacy.html">Privacy policy</a> · <a href="terms.html">Terms of service</a> · TrailPeak prototype</div>
 </footer>
 
+<script>TpLang.start();</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="auth.js"></script>

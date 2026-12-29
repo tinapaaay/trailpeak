@@ -27,25 +27,28 @@ const pages = [
   ["Dashboard", "dashboard.html", "organizer"], ["Post a trip", "organize.html", "organizer"], ["Edit a trip", "organize.html?edit=receipt-test", "organizer"],
   ["Sign in", "signin.html", "guest"],
 ];
+// The same joiner pages in Filipino (TP-046): longer words, translated labels, phone width.
+pages.push(...pages.filter(p => p[2] !== "organizer").map(([name, url, who]) => [`${name} in Filipino`, url, `${who}-fil`]));
 
 let browser;
 try {
   browser = await chromium.launch();
   for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 375, height: 812 }]]) {
-    for (const role of ["joiner", "organizer", "guest"]) {
+    for (const role of ["joiner", "organizer", "guest", "joiner-fil", "guest-fil"]) {
       const ctx = await browser.newContext({ viewport });
+      if (role.endsWith("-fil")) await ctx.addInitScript(() => localStorage.setItem("trailpeak.lang", "fil"));
       const page = await ctx.newPage();
-      if (role === "guest") await page.route("**/config.js", async r => {
+      if (role.startsWith("guest")) await page.route("**/config.js", async r => {
         const res = await r.fetch();
         await r.fulfill({ response: res, body: (await res.text()).replace("session:{user:{id:testId,email:'synthetic@example.test'}}", "session:null").replace(/if\(JSON\.parse\(localStorage\.getItem\('trailpeak\.user'\).*?\n/, "\n") });
       });
-      await page.goto(`${base}/index.html${role === "joiner" ? J : ""}`);
+      await page.goto(`${base}/index.html${role.startsWith("joiner") ? J : ""}`);
       await page.waitForFunction(() => { try { return (JSON.parse(localStorage.getItem("trailpeak.cache.v1"))?.trips || []).length > 0; } catch { return false; } }, null, { timeout: 30000 });
       await page.waitForTimeout(800);
       for (const [name, url, who] of pages.filter(p => p[2] === role)) {
         const title = `${name} (${label})`;
         try {
-          if (name === "Reserve") await page.evaluate(() => sessionStorage.setItem("trailpeak.pending", JSON.stringify({ tripId: "receipt-test", date: "2099-01-01", size: 2, pickup: 0 })));
+          if (name.startsWith("Reserve")) await page.evaluate(() => sessionStorage.setItem("trailpeak.pending", JSON.stringify({ tripId: "receipt-test", date: "2099-01-01", size: 2, pickup: 0 })));
           await page.goto(`${base}/${url}`);
           await page.waitForTimeout(1200);
           await page.addScriptTag({ path: axePath });

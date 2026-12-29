@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>My trips · TrailPeak</title>
 <link rel="stylesheet" href="styles.css">
+<script src="lang.js"></script>
 <style>
 /* My trips: one card per booking, soonest first. */
 .page { padding: var(--space-xl) 0 var(--space-xxl); display: grid; gap: var(--space-lg); grid-template-columns: minmax(0, 1fr); max-width: 880px; }
@@ -135,6 +136,7 @@ textarea.input { width: 100%; resize: vertical; }
   <div class="wrap"><a href="faq.html">FAQ</a> · <a href="privacy.html">Privacy policy</a> · <a href="terms.html">Terms of service</a> · TrailPeak prototype · my trips</div>
 </footer>
 
+<script>TpLang.start();</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="auth.js"></script>
