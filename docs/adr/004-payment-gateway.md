@@ -1,8 +1,8 @@
 # ADR-004: Payment gateway for real DP payments
 
 **Status:** Proposed (research only; decide after interviews and the pilot, TP-024)
-**Date:** 2026-11-12
-**Deciders:** Christine (product owner), with pilot organizers
+**Date:** 2026-12-29
+**Deciders:** Christine (product owner); pilot organizers to review
 **Related:** issue #31 (TP-026), #30 (TP-025), ADR-002 (slot holds), PRD P.6–P.7
 
 ## Context
@@ -11,7 +11,25 @@ During the pilot, joiners pay the DP directly to the organizer's GCash or Maya a
 
 What the choice must support: GCash and Maya (how joiners already pay), **split payouts** (organizer share + TrailPeak commission), refunds that don't land on the wrong party, onboarding small organizers, and webhooks we can verify once (TP-029). Costs must suit ₱500–₱3,000 DPs.
 
-Figures below come from the providers' public pages and docs as of Nov 2026, and must be confirmed with each provider's sales team before deciding.
+The capability notes below come from the providers' public pages and docs reviewed on 2026-12-29. Commercial terms and TrailPeak-specific approval must be confirmed with each provider's sales team before deciding.
+
+## Current operating model and candidate ranking
+
+The assisted pilot currently uses **direct payment**: the joiner pays the organizer by GCash or Maya, and the organizer confirms the receipt in TrailPeak. TrailPeak will not collect, split, hold or automatically refund money during the pilot. The existing booking, payment and refund states remain the source of truth for reservation operations; a receipt confirmation is not a gateway settlement. This operating model remains proposed until the owner and pilot organizers review it.
+
+For a future in-site payment flow, **PayMongo is the preferred candidate**, with Xendit xenPlatform as the fallback. This is a candidate ranking, not a production selection. Both providers publicly document marketplace primitives, but the repository has no provider sales response or quote confirming TrailPeak's exact onboarding, split-payout, refund, fee and reconciliation requirements. Until that evidence is obtained, **split payouts remain proposed** and no gateway integration should be built or represented as live.
+
+### Constraint and evidence matrix
+
+| Requirement | PayMongo | Xendit | TrailPeak decision |
+| --- | --- | --- | --- |
+| Organizer onboarding | Linked-account onboarding and verification are documented; access is approval/configuration dependent | Sub-account verification and authorized-representative onboarding are documented | Confirm eligibility and required documents with sales before committing |
+| Split payout | Linked accounts and Workflows document multi-party splits and platform fees | xenPlatform documents routes, split rules and platform fees | Supported in principle; **proposed only** until commercial terms and liability are confirmed |
+| Refunds | Standard payment refunds are documented; split/refund behavior for this flow needs provider confirmation | Split fees are not automatically returned on refunds; the platform must plan the adjustment | Define who bears gateway fees and how already-paid payouts are recovered before launch |
+| Fees | Marketplace/split pricing is not public in the material reviewed | Marketplace pricing and current transaction terms require a quote | Do not promise a commission or net refund amount yet |
+| Reconciliation | Dashboard/reporting and workflow events are available; exact webhook and payout reports need confirmation | Transaction, balance and report tooling is documented | Require immutable provider IDs, webhook replay handling and a payout report before launch |
+
+The public documentation validates technical fit; it does **not** satisfy the provider-confirmation requirement by itself. The missing sales confirmation is a release blocker for real payments, not for the direct-payment pilot.
 
 ## Options considered
 
@@ -20,7 +38,7 @@ Figures below come from the providers' public pages and docs as of Nov 2026, and
 | Dimension | Assessment |
 | --- | --- |
 | Complexity | Medium: parent account + organizer child accounts, split payments, webhooks |
-| Cost | GCash about 2.23% + 12% VAT on the fee (public rate); Platforms about ₱75/month per activated sub-account; split and refund pricing is custom (quote needed) |
+| Cost | Payment-method and platform pricing for this marketplace flow require a current quote; split and refund pricing is not confirmed |
 | Scalability | Built for marketplaces |
 | Familiarity | Philippine company; GCash, Maya, cards, QR Ph |
 
@@ -32,7 +50,7 @@ Figures below come from the providers' public pages and docs as of Nov 2026, and
 | Dimension | Assessment |
 | --- | --- |
 | Complexity | Medium: master + sub-accounts, split rules by API |
-| Cost | GCash about 2.3%, Maya about 1.8%, + 12% VAT; about ₱85/month per *active* sub-account; a per-transaction processing fee announced from Oct 1, 2026 (confirm) |
+| Cost | Payment-method, platform and any active-sub-account pricing require a current quote |
 | Scalability | Built for platforms; regional |
 | Familiarity | Large SEA provider; good docs |
 
@@ -53,13 +71,13 @@ Figures below come from the providers' public pages and docs as of Nov 2026, and
 
 ## Trade-off analysis
 
-A and B both solve the core problem (the DP reaches the organizer, commission comes off, TrailPeak never holds the money). The deciding questions are ones only real conversations answer:
+A and B can solve the core problem (the DP reaches the organizer, commission comes off, TrailPeak never holds the money). The deciding questions are ones only real conversations answer:
 
 1. **Will organizers complete a gateway's KYC** to get a child/sub-account? If not, A and B fail at onboarding.
-2. **What will commission be**, and on the DP or the full fee? On a ₱500 DP, a ~2.3% gateway fee is about ₱13, plus VAT, plus monthly per-organizer fees. A small commission may not cover it.
-3. **Who bears refund fees** (see the draft operations in `docs/payments/operations-draft.md`). PayMongo lets the platform choose; Xendit needs us to handle split fees ourselves.
+2. **What will commission be**, and on the DP or the full fee? On a ₱500 DP, any percentage gateway fee, applicable VAT and monthly per-organizer fees reduce the amount available for TrailPeak's commission. The actual impact requires a current provider quote. A small commission may not cover it.
+3. **Who bears refund fees** (see the draft operations in `docs/payments/operations-draft.md`). Xendit documents that split fees are not returned automatically; PayMongo's behavior and the commercial treatment for both providers need confirmation for this flow.
 
-Until those answers exist, **C stays in place** (it's what the pilot runs on), and the leaning between A and B is **A (PayMongo)** for its documented split refunds and Philippine focus, pending a quote. If the quote or onboarding is poor, B is a strong second.
+Until those answers exist, **C stays in place** (the pilot operating model). The future-candidate ranking is **A (PayMongo)** for its Philippine marketplace fit and documented multi-party money movement, then **B (Xendit)**. This ranking must not be turned into a gateway selection without the missing provider confirmation.
 
 ## Consequences
 
@@ -69,9 +87,9 @@ Until those answers exist, **C stays in place** (it's what the pilot runs on), a
 
 ## Action items
 
-1. [ ] Ask PayMongo and Xendit sales for a marketplace quote: split fees, refund fees, sub-account onboarding requirements for individual organizers
-2. [ ] Add interview questions on gateway KYC and commission (organizer Q15–17 already cover trust and fees)
-3. [ ] Decide after the pilot (TP-024); update this ADR to Accepted or Superseded
+1. [ ] Ask PayMongo and Xendit sales for written confirmation for TrailPeak: marketplace approval, organizer KYC/onboarding, split and refund fees, refund-fee liability, payout timing, webhook/report access and reconciliation exports
+2. [ ] Have the pilot organizers review the direct-payment operating model and the proposed future commission/refund rules
+3. [ ] Select a production gateway only after the written provider responses and pilot review; update this ADR to Accepted or Superseded
 
 ## Sources
 
@@ -80,6 +98,7 @@ Until those answers exist, **C stays in place** (it's what the pilot runs on), a
 - [PayMongo: refunding a split payment](https://developers.paymongo.com/docs/refunding-a-split-payment)
 - [PayMongo: refunding transactions](https://developers.paymongo.com/docs/refunding-transactions)
 - [Xendit split payments](https://docs.xendit.co/docs/split-payments)
-- [Xendit: xenPlatform fee](https://help.xendit.co/hc/en-us/articles/4413990486041-How-Much-is-XenPlatform-Fee)
+- [Xendit xenPlatform overview](https://docs.xendit.co/docs/xenplatform-overview)
+- [Xendit sub-account onboarding](https://docs.xendit.co/xenplatform-global-accounts-setup)
 - [Xendit Philippines pricing](https://www.xendit.co/en-ph/pricing/)
 - [Xendit pricing policy update](https://help.xendit.co/hc/en-us/articles/59516240127129-Xendit-Pricing-Policy)

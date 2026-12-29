@@ -1,8 +1,8 @@
 # Payment and refund operations (draft)
 
-**Status:** Draft for review (issue #30, TP-025). Confirm with pilot organizers before any real-payment build. Gateway options are in [ADR-004](../adr/004-payment-gateway.md).
+**Status:** Draft for review with pilot organizers; future gateway rules remain proposed (TP-025/TP-026). Gateway options and evidence are in [ADR-004](../adr/004-payment-gateway.md).
 
-The aim: every money situation has a named decider, a sender, a way for the joiner to track it, and an escalation path. Today (pilot) money goes directly from joiner to organizer; these rules apply to that model now and carry over to a gateway later.
+The aim: every money situation has a named decider, a sender, a way for the joiner to track it, and an escalation path. During the assisted pilot, money currently goes directly from joiner to organizer; TrailPeak records the organizer's confirmation but does not process or split the payment. This operating model is for review with the pilot organizers. The gateway rules below are proposals for later and are not promises to joiners or organizers.
 
 ## Who does what
 
@@ -18,7 +18,7 @@ The aim: every money situation has a named decider, a sender, a way for the join
 ## Commission and fees (proposals to test in interviews)
 
 - **Basis:** a percentage of the **DP**, not the full event fee, because TrailPeak only touches the DP. Proposal to test: **5–10% of the DP**, with **no commission during the pilot**.
-- **Refunds:** if the DP is fully refunded, TrailPeak's commission is refunded too. Gateway fees on a refund are borne by **the party who caused it** (organizer cancels → organizer; joiner cancels inside policy → joiner's refund is net of the gateway fee). Confirm what each gateway allows (ADR-004).
+- **Future gateway refunds (proposed):** if the DP is fully refunded, TrailPeak's commission would be refunded too. The party who caused the refund would bear any gateway fee only if the selected provider supports that accounting; otherwise the refund rule must be revised before launch. See ADR-004's evidence gaps.
 - **Payout already sent** to the organizer when a refund is owed: the organizer sends the refund from their own wallet; with a gateway, the next payout is reduced.
 
 ## Partial payment situations
