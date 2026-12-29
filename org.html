@@ -118,7 +118,7 @@ if (!trips.length) {
   const avg = rated.length ? rated.reduce((a, t) => a + t.rating * t.reviews, 0) / rated.reduce((a, t) => a + t.reviews, 0) : 0;
   const count = rated.reduce((a, t) => a + t.reviews, 0);
   const pickups = [...new Set(trips.flatMap(t => t.pickups.map(p => p.place)))];
-  const mountains = [...new Set(trips.map(t => t.title))];
+  const mountains = [...new Set(trips.flatMap(t => [t.mainTitle, ...t.peaks.map(p => p.title)]))];
   const stars = n => `<span class="stars" aria-hidden="true">${"★".repeat(n)}<span class="off">${"☆".repeat(5 - n)}</span></span><span class="sr">${n} out of 5 stars</span>`;
   document.title = `${org} · TrailPeak`;
 

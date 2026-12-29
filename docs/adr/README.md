@@ -25,6 +25,7 @@ One short file per technical decision: the context, the options, why one won, an
 | [019](019-mountain-closures.md) | Closed mountains are recorded by the owner in the SQL editor; the database then refuses new seats and leaves existing bookings alone | Accepted for the pilot |
 | [020](020-trail-recordings.md) | An organizer's GPX file is read in the browser; a simplified route of up to 300 points is saved in the trip's details | Accepted for the pilot |
 | [021](021-filipino-text.md) | Pages are written in English; a dictionary file swaps each sentence for Filipino in the browser | Accepted for the pilot |
+| [022](022-several-mountains-and-extras.md) | A trip keeps one main mountain plus a list of others; optional extras are priced by the database and kept on the booking, paid on meetup day | Accepted for the pilot |
 
 Planned: map provider (parked).
 

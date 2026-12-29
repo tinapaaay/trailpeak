@@ -66,6 +66,11 @@
 .row .remove { width: 44px; height: 44px; border: 0; border-radius: var(--rounded-md); background: transparent; color: var(--color-secondary); cursor: pointer; display: grid; place-items: center; }
 .row .remove:hover { background: var(--color-neutral); }
 .add { justify-self: start; }
+.rows:empty { display: none; }
+/* Another mountain: the choice, then its own facts when it isn't on the list */
+#peaks .row { grid-template-columns: minmax(0, 420px) 44px; align-items: start; }
+#peaks .other { grid-column: 1 / -1; margin: 0 0 var(--space-sm); }
+#extras .row { grid-template-columns: minmax(0, 1fr) 140px 44px; max-width: 520px; }
 .row-head { display: grid; grid-template-columns: 1fr 140px 44px; gap: var(--space-sm); margin-bottom: calc(var(--space-sm) - var(--space-md)); }
 
 /* Toggle chips for inclusions, exclusions, who can join */
@@ -133,6 +138,7 @@
   #f-dates .grid2, .other { grid-template-columns: 1fr 1fr; }
   .row, .row-head { grid-template-columns: 1fr 136px 44px; }
   #f-dates .row-head, #dates .row { grid-template-columns: 1fr 96px 44px; }
+  #extras .row { grid-template-columns: minmax(0, 1fr) 112px 44px; }
 }
 </style>
 </head>
@@ -213,6 +219,12 @@
         <p class="error" id="f-mountain-e"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span id="f-mountain-msg">Choose the mountain for this trip.</span></p>
         <div class="dup-note" id="dup-note" aria-live="polite"></div>
         <div class="facts-strip" id="facts" aria-live="polite"></div>
+        <div class="field2" role="group" aria-labelledby="peaks-l">
+          <span class="field-label" id="peaks-l">More mountains on this trip (optional)</span>
+          <span class="hint">For a twin hike or a trilogy: only mountains every joiner climbs. The trip shows the hardest one's difficulty. Put a side trip people can skip under optional extras.</span>
+          <div class="rows" id="peaks" data-optional="add-peak"></div>
+          <button type="button" class="btn btn-secondary label-caps add" id="add-peak">+ Add mountain</button>
+        </div>
         <div class="field2">
           <span class="field-label">Trip type</span>
           <div class="choices" role="radiogroup" aria-label="Trip type">
@@ -289,7 +301,13 @@
           <div class="chips" id="excl" role="group" aria-labelledby="excl-l"></div>
           <div class="custom"><input class="input" id="excl-new" aria-label="Add something that is not included" placeholder="Add your own, e.g. Side trip fees"><button type="button" class="btn btn-secondary label-caps" data-add="excl">Add</button></div>
         </div>
-        <p class="error" id="f-incl-e"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span>Pick at least one thing that's not included.</span></p>
+        <div class="field2" role="group" aria-labelledby="extras-l">
+          <span class="field-label" id="extras-l">Optional extras (paid)</span>
+          <p class="hint">Things a joiner can choose to add, like a side trip or a tent. They pick these when they reserve and pay you on meetup day, on top of the event fee. The DP stays the same.</p>
+          <div class="rows" id="extras" data-optional="add-extra"></div>
+          <button type="button" class="btn btn-secondary label-caps add" id="add-extra">+ Add extra</button>
+        </div>
+        <p class="error" id="f-incl-e"><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span id="f-incl-msg">Pick at least one thing that's not included.</span></p>
       </section>
 
       <section class="fs" role="group" id="f-who" aria-labelledby="f-who-h">
@@ -385,7 +403,6 @@ const mountains = [
   { name: "Mt. Pulag via Akiki", place: "Kabayan, Benguet", masl: 2922, score: 7, photo: "1633670425294-cbf6ce988408" },
   { name: "Mt. Halcon", place: "Baco, Oriental Mindoro", masl: 2582, score: 9, photo: "1661200797529-c25677f64a14" },
 ];
-const levelOf = score => score <= 3 ? "easy" : score <= 5 ? "moderate" : score <= 7 ? "hard" : "expert";
 // A mountain that isn't on the list (TP-071): the organizer types its facts, and the trip uses
 // TrailPeak's general trail photo, whose alt text says it isn't this mountain.
 const GENERAL_PHOTO = "1658296765530-41fbaea40024";
@@ -459,7 +476,7 @@ document.addEventListener("click", e => {
     input.value = ""; input.focus(); update();
   }
   const rm = e.target.closest(".remove");
-  if (rm) { const rows = rm.closest(".rows"); if (rows.children.length > 1) removeRow(rm.closest(".row"), rows); update(); }
+  if (rm) { const rows = rm.closest(".rows"); if (rows.children.length > 1 || rows.dataset.optional) removeRow(rm.closest(".row"), rows); update(); }
 });
 
 // Repeating rows
@@ -469,7 +486,54 @@ function removeRow(row, rows) {
   const at = [...rows.children].indexOf(row);
   row.remove();
   [...rows.children].forEach((r, i) => r.querySelectorAll("[aria-label]").forEach(el => el.setAttribute("aria-label", el.getAttribute("aria-label").replace(/\d+$/, i + 1))));
-  rows.children[Math.min(at, rows.children.length - 1)].querySelector(".remove").focus();
+  if (rows.dataset.optional) $(rows.dataset.optional).disabled = false;
+  (rows.children[Math.min(at, rows.children.length - 1)]?.querySelector(".remove") || $(rows.dataset.optional)).focus();
+}
+// Another mountain on the trip (TP-045): from the list, or typed in like "Other mountain…".
+function addPeak(p = null) {
+  const n = $("peaks").children.length + 1, at = p ? mountains.findIndex(m => m.name === p.title) : -1, other = p && at < 0;
+  $("peaks").insertAdjacentHTML("beforeend", `<div class="row"><select class="input" aria-label="Mountain, extra ${n}"><option value="">Choose a mountain</option>${mountains.map((m, i) => `<option value="${i}"${i === at ? " selected" : ""}>${m.name}</option>`).join("")}<option value="other"${other ? " selected" : ""}>Other mountain…</option></select>${xBtn("mountain " + n)}
+    <div class="other"${other ? "" : " hidden"}>
+      <input class="input span2" data-p="title" maxlength="60" placeholder="Name, e.g. Mt. Tarak" autocomplete="off" aria-label="Name of mountain ${n}" value="${escapeHtml(other ? p.title : "")}">
+      <input class="input span2" data-p="place" maxlength="60" placeholder="Town and province" autocomplete="off" aria-label="Town and province of mountain ${n}" value="${escapeHtml(other ? p.place : "")}">
+      <input class="input data" type="number" data-p="masl" min="1" max="3000" step="1" inputmode="numeric" placeholder="MASL" aria-label="Height in MASL of mountain ${n}" value="${other ? Number(p.masl) || "" : ""}">
+      <select class="input" data-p="score" aria-label="Difficulty of mountain ${n}"><option value="">Difficulty</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(s => `<option value="${s}"${other && s === p.score ? " selected" : ""}>${s}/9 · ${levels[levelOf(s)].label}</option>`).join("")}</select>
+    </div></div>`);
+  $("add-peak").disabled = $("peaks").children.length >= MAX_PEAKS;
+}
+$("peaks").addEventListener("change", e => {
+  const row = e.target.closest(".row"), box = row.querySelector(".other");
+  if (e.target !== row.firstElementChild) return;
+  box.hidden = e.target.value !== "other"; if (!box.hidden) box.querySelector("input").focus();
+});
+$("add-peak").onclick = () => { addPeak(); $("peaks").lastElementChild.querySelector("select").focus(); update(); };
+function readPeaks() {
+  return [...$("peaks").children].map(row => {
+    const v = row.firstElementChild.value, f = k => row.querySelector(`[data-p="${k}"]`).value.trim();
+    if (v === "other") return { title: f("title"), place: f("place"), masl: Math.round(Number(f("masl"))) || 0, score: Number(f("score")) || 0, own: true };
+    const m = mountains[v]; return m ? { title: m.name, place: m.place, masl: m.masl, score: m.score } : null;
+  });
+}
+// What's wrong with the added mountains, in one sentence ("" when they're fine).
+function peaksProblem(main) {
+  const list = readPeaks(), key = t => t.toLowerCase().replace(/^(mt\.?|mount)\s+/, "");
+  if (list.some(p => !p)) return "Choose each added mountain, or remove its row.";
+  if (list.some(p => !p.title || !p.place || !(p.masl >= 1 && p.masl <= 3000) || !p.score)) return "Fill in the name, town, height (1 to 3,000 MASL) and difficulty of each added mountain.";
+  const names = [main, ...list.map(p => p.title)].filter(Boolean).map(key);
+  return new Set(names).size < names.length ? "The same mountain is on this trip twice." : "";
+}
+// Optional extras (TP-045): a name and a price per joiner.
+function addExtra(name = "", price = "") {
+  const n = $("extras").children.length + 1;
+  $("extras").insertAdjacentHTML("beforeend", `<div class="row"><input class="input" maxlength="60" value="${escapeHtml(name)}" placeholder="e.g. Side trip to the falls" aria-label="Name of extra ${n}"><div class="money"><span>₱</span><input class="input" type="number" min="1" max="99999" step="1" inputmode="numeric" value="${escapeHtml(price)}" aria-label="Price per joiner of extra ${n}"></div>${xBtn("extra " + n)}</div>`);
+  $("add-extra").disabled = $("extras").children.length >= MAX_EXTRAS;
+}
+$("add-extra").onclick = () => { addExtra(); $("extras").lastElementChild.querySelector("input").focus(); };
+const readExtras = () => [...$("extras").children].map(r => { const [n, p] = r.querySelectorAll("input"); return { name: n.value.trim(), price: Number(p.value) || 0 }; });
+function extrasProblem() {
+  const list = readExtras().filter(x => x.name || x.price);
+  if (list.some(x => !x.name || !Number.isInteger(x.price) || x.price < 1 || x.price > 99999)) return "Give each extra a name and a whole-peso price from ₱1 to ₱99,999.";
+  return new Set(list.map(x => x.name.toLowerCase())).size < list.length ? "Two extras have the same name." : "";
 }
 function addDate(date = "", slots = "") {
   const n = $("dates").children.length + 1;
@@ -516,11 +580,11 @@ const to12 = t => { if (!t) return ""; let [h, m] = t.split(":").map(Number); co
 const NO_MOUNTAIN = { name: "", place: "", masl: 0, score: 1, photo: null };
 // Editing a trip whose mountain isn't on the list: keep its own mountain rather than none.
 const otherMountain = () => ({ name: $("o-name").value.trim(), place: $("o-place").value.trim(), masl: Math.round(Number($("o-masl").value)) || 0,
-  score: Number($("o-score").value) || 0, photo: ownTrip && E.title === $("o-name").value.trim() && E.photo ? E.photo : GENERAL_PHOTO, own: true });
-const chosenMountain = () => isOther() ? otherMountain() : mountains[$("mountain").value] || (ownTrip ? { name: E.title, place: E.place, masl: E.masl, score: E.score, photo: E.photo } : NO_MOUNTAIN);
+  score: Number($("o-score").value) || 0, photo: ownTrip && E.mainTitle === $("o-name").value.trim() && E.photo ? E.photo : GENERAL_PHOTO, own: true });
+const chosenMountain = () => isOther() ? otherMountain() : mountains[$("mountain").value] || (ownTrip ? { name: E.mainTitle, place: E.place, masl: E.mainMasl, score: E.mainScore, photo: E.photo } : NO_MOUNTAIN);
 // What's still missing for the mountain section, in one plain sentence ("" when it's fine).
 function mountainProblem() {
-  if (ownTrip && !$("mountain").value) return "";
+  if (ownTrip && !$("mountain").value) return peaksProblem(E.mainTitle);
   if (!$("mountain").value) return "Choose the mountain for this trip.";
   if (isOther()) {
     const o = otherMountain(), miss = [!o.name && "its name", !o.place && "town and province", !(o.masl >= 1 && o.masl <= 3000) && "its height (1 to 3,000 MASL)", !o.score && "its difficulty"].filter(Boolean);
@@ -528,7 +592,7 @@ function mountainProblem() {
   }
   const [a, b] = readHours();
   if (a != null && b != null && b < a) return `The hike time can't end before it starts: ${a} to ${b} hours.`;
-  return "";
+  return peaksProblem(chosenMountain().name);
 }
 function readTrip() {
   const m = chosenMountain();
@@ -545,14 +609,17 @@ function readTrip() {
     pickups: pickups.filter(([p]) => p).map(([p]) => p), pickupTimes: pickups, isNew: true, org: ORG, verified: !!(isOrganizer && me.idVerified),
     departures, photo: m.photo, alt: m.photo === GENERAL_PHOTO ? `A mountain trail (TrailPeak's general photo, not ${m.name || "this mountain"})` : `${m.name} trail`, contact: phMobile($("contact").value),
     incl: lists.incl.on, excl: lists.excl.on, who: lists.who.on, type, tags: TRIP_TAGS.filter(x => lists.tags.on.includes(x)), track,
+    peaks: tpCleanPeaks(readPeaks()), extras: tpCleanExtras(readExtras()),
     joinGender: document.querySelector('input[name="join"]:checked')?.value || "all",
   };
 }
 
 // Duplicate check (TP-054): this organizer's own active trips on the same mountain.
 const myTrips = () => TRIPS.filter(t => t.status !== "archived" && t.organizerId === me?.id);
+// How the trip will look to joiners: every mountain in the name, the highest height, the hardest score.
+const asShown = t => tpCombinePeaks({ ...t });
 function renderDuplicate(m) {
-  const same = ownTrip || !m ? [] : myTrips().filter(t => t.title === m.name);
+  const same = ownTrip || !m ? [] : myTrips().filter(t => t.mainTitle === m.name);
   $("dup-note").innerHTML = same.length ? `<p><strong>You already have ${escapeHtml(m.name)}${same.length > 1 ? ` (${same.length} trips)` : ""}.</strong> Add dates to it instead?
     ${same.map(t => { const next = Object.keys(t.departures).filter(d => !isPastDate(d)).sort()[0];
       return `<a href="dashboard.html#add-${encodeURIComponent(t.id)}">Add a date to ${escapeHtml(t.title)}${next ? ` (next: ${niceDate(next)})` : ""}${t.status === "draft" ? " (draft)" : ""}</a>`; }).join(" · ")}</p>
@@ -579,7 +646,7 @@ function update() {
   const valid = t.departures.filter(([d, s]) => d && s > 0).sort((a, b) => a[0].localeCompare(b[0]));
   const dep = valid[0] || [todayIso(), t.group || 1];
   // New trips have no reviews yet: show "New" instead of a rating.
-  $("preview").innerHTML = card(t, dep);
+  $("preview").innerHTML = card(asShown(t), dep);
 }
 document.getElementById("form").addEventListener("input", update);
 document.getElementById("form").addEventListener("change", update);
@@ -591,12 +658,13 @@ function fillEditForm() {
   document.title = `Edit ${E.title} · TrailPeak`;
   document.querySelector(".page-head h1").textContent = `Edit ${E.title}`;
   document.querySelector(".page-head p").innerHTML = 'Changes show on the trip page as soon as you save. Dates and slots change on the <a href="dashboard.html">dashboard</a>, one date at a time.';
-  const mi = mountains.findIndex(m => m.name === E.title);
+  const mi = mountains.findIndex(m => m.name === E.mainTitle);
   if (mi >= 0) $("mountain").value = mi;
   else { // a mountain that isn't on the list: reopen "Other mountain…" with its facts
     $("mountain").value = "other"; showOther();
-    $("o-name").value = E.title || ""; $("o-place").value = E.place || ""; $("o-masl").value = E.masl || ""; $("o-score").value = E.score || "";
+    $("o-name").value = E.mainTitle || ""; $("o-place").value = E.place || ""; $("o-masl").value = E.mainMasl || ""; $("o-score").value = E.mainScore || "";
   }
+  E.peaks.forEach(addPeak); E.extras.forEach(x => addExtra(x.name, x.price));
   fillHours(E.hours);
   const type = [...document.querySelectorAll('input[name="type"]')].find(r => r.value === E.typeLabel); if (type) type.checked = true;
   $("group").value = E.group; $("meet").value = to24(E.meet);
@@ -627,8 +695,16 @@ function showMountainProblem() {
   const msg = mountainProblem(), o = isOther() ? otherMountain() : null, [a, b] = readHours();
   $("f-mountain-msg").textContent = msg || "Choose the mountain for this trip.";
   const bad = { mountain: !ownTrip && !$("mountain").value, "o-name": o && !o.name, "o-place": o && !o.place, "o-masl": o && !(o.masl >= 1 && o.masl <= 3000), "o-score": o && !o.score, "hours-to": a != null && b != null && b < a };
+  const names = [chosenMountain().name];
+  [...$("peaks").children].forEach((row, i) => { const p = readPeaks()[i], bad = !p || (p.own && !(p.title && p.place && p.masl >= 1 && p.masl <= 3000 && p.score)) || names.includes(p.title); names.push(p?.title);
+    if (bad) row.firstElementChild.setAttribute("aria-invalid", "true"); else row.firstElementChild.removeAttribute("aria-invalid"); });
   Object.entries(bad).forEach(([id, isBad]) => { if (isBad) $(id).setAttribute("aria-invalid", "true"); else $(id).removeAttribute("aria-invalid"); });
   return check("f-mountain", !msg);
+}
+function inclProblem() {
+  const msg = lists.excl.on.length ? extrasProblem() : "Pick at least one thing that's not included.";
+  if (msg) $("f-incl-msg").textContent = msg;
+  return msg;
 }
 function check(id, ok) {
   $(id).classList.toggle("invalid", !ok);
@@ -660,7 +736,7 @@ document.getElementById("form").addEventListener("submit", e => {
     check("f-contact", !!t.contact),
     void $("contact").setAttribute("aria-invalid", !t.contact) || true,
     void $("dp").setAttribute("aria-invalid", !(t.dp > 0 && t.dp <= t.fee)) || true,
-    check("f-incl", t.excl.length > 0),
+    check("f-incl", !inclProblem()),
     check("f-who", t.who.length > 0),
     check("f-gpx", !t.track || $("gpx-ok").checked),
   ];
@@ -681,8 +757,8 @@ document.getElementById("form").addEventListener("submit", e => {
       return;
     }
     $("publish-note").textContent = "Your trip is live. You can edit or close dates anytime.";
-    $("fb").value = facebookText(t, pub.id);
-    makeShareImage(t);
+    $("fb").value = facebookText(asShown(t), pub.id);
+    makeShareImage(asShown(t));
     $("view-trip").href = `trip.html#${pub.id}`;
     $("done").classList.add("show");
     $("done").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -698,11 +774,11 @@ document.getElementById("form").addEventListener("submit", e => {
 // Save an edited trip. Only the page content changes: the id, dates, reviews and anything
 // the form doesn't show (itinerary, guide, packing list) stay as they were.
 function saveEdit(t) {
-  const fresh = toPublishedTrip(t), mountainChanged = fresh.title !== E.title;
+  const fresh = toPublishedTrip(t), mountainChanged = fresh.title !== E.mainTitle;
   const base = E.saved || {};
   // Keep each pick-up's area and drop-off note if the place name didn't change.
   const pickups = fresh.pickups.map(p => { const old = (base.pickups || []).find(o => o.place === p.place); return old ? { ...old, time: p.time } : p; });
-  const changed = ["title", "place", "province", "level", "score", "masl", "ownMountain", "kind", "typeLabel", "hours", "hoursNote", "group", "fee", "dp", "meet", "org", "verified", "incl", "excl", "who", "tags", "joinGender", "contact", "track"];
+  const changed = ["title", "place", "province", "level", "score", "masl", "ownMountain", "kind", "typeLabel", "hours", "hoursNote", "group", "fee", "dp", "meet", "org", "verified", "incl", "excl", "who", "tags", "joinGender", "contact", "track", "peaks", "extras"];
   // A recording of the old mountain doesn't belong on the new one.
   const oldTrack = mountainChanged && fresh.track && fresh.track === E.track; if (oldTrack) { fresh.track = null; setTrack(null); }
   const details = { ...base, ...Object.fromEntries(changed.map(k => [k, fresh[k]])), pickups,
@@ -730,9 +806,10 @@ function toPublishedTrip(t) {
     fee: t.fee, dp: t.dp, meet: t.meet, org: t.org, verified: t.verified, orgTrips: 0, contact: t.contact,
     departures: Object.fromEntries(t.departures.filter(([d, s]) => d && s > 0)),
     photo: m.photo, alt: t.alt, gallery: [[img(m.photo), m.photo === GENERAL_PHOTO ? t.alt : m.name]], ownMountain: t.ownMountain,
-    about: [`${t.type} to ${t.title} in ${t.place}, run by ${t.org}.`, "Ask the organizer about anything this page doesn't cover."],
+    about: [`${t.type} to ${asShown(t).title} in ${t.place}, run by ${t.org}.`, "Ask the organizer about anything this page doesn't cover."],
     pickups: t.pickupTimes.filter(([p, tm]) => p && tm).map(([p, tm]) => ({ place: p, area: p, time: to12(tm), drop: "Same place" })),
     itinerary: [], incl: t.incl, excl: t.excl, bring: "", who: t.who, tags: t.tags, joinGender: t.joinGender, track: t.track,
+    peaks: t.peaks, extras: t.extras,
   };
 }
 
@@ -788,7 +865,8 @@ Event fee: ${peso(t.fee)} per joiner
 Reserve with ${peso(t.dp)} DP per joiner via GCash or Maya
 
 Included: ${t.incl.join(", ")}
-Not included: ${t.excl.join(", ")}
+Not included: ${t.excl.join(", ")}${t.extras.length ? `
+Optional extras: ${t.extras.map(x => `${x.name} ${peso(x.price)}`).join(", ")}` : ""}
 
 Pick-up:
 ${pick}

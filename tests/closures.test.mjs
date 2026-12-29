@@ -40,7 +40,8 @@ const kept = (await book("akiki", D1, 2, req)).rows[0], mover = (await book("aki
 const out = (await outside("akiki", D1, 3)).rows[0];
 const before = JSON.stringify(await q("select * from bookings order by ref"));
 await migrate(db);
-check("The upgrade changes no booking and closes nothing", JSON.stringify(await q("select * from bookings order by ref")) === before && !(await q("select * from closed_departures()")).length);
+// (Migration 0004 adds two empty columns for extras; every column from before must be the same.)
+check("The upgrade changes no booking and closes nothing", JSON.stringify((await q("select * from bookings order by ref")).map(({ extras, extras_total, ...b }) => b)) === before && !(await q("select * from closed_departures()")).length);
 check("Old activity kinds are still accepted", (await q("select count(*)::int n from organizer_activity where kind = 'booked'"))[0].n === 3);
 
 // Recording a closure

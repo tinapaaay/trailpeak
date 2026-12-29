@@ -36,6 +36,13 @@
 .paying { display: flex; gap: var(--space-sm); align-items: center; color: var(--color-secondary); }
 .pay-btn { width: 100%; }
 
+/* Optional extras (TP-045): how many joiners want each one */
+.extras { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: var(--space-sm); }
+.extras[hidden] { display: none; }
+.extras legend { padding: 0; }
+.extra { display: grid; grid-template-columns: 1fr 160px; gap: var(--space-xs) var(--space-md); align-items: center; padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-border); }
+.extra .meta { display: block; }
+
 /* Order summary */
 .summary { position: sticky; top: 88px; border: 1px solid var(--color-border); border-radius: var(--rounded-lg); overflow: hidden; background: var(--color-surface); }
 .summary img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; display: block; max-width: 100%; }
@@ -65,6 +72,7 @@
 @media (max-width: 767px) {
   .panel h1 { font-size: 32px; }
   .choices { grid-template-columns: 1fr; }
+  .extra { grid-template-columns: 1fr 128px; }
 }
 .help-box { background: var(--color-neutral); border-radius: var(--rounded-md); padding: var(--space-sm) var(--space-md); }
 .help-box summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
@@ -134,6 +142,11 @@
           <div class="prefix"><span aria-hidden="true">+63</span><input class="input data" id="wnum" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="917 123 4567"></div>
         </div>
         <div id="jd-box" class="panel"></div>
+        <fieldset class="extras" id="extras-box" hidden>
+          <legend class="field-label">Optional extras</legend>
+          <p class="meta">You pay the organizer for these on meetup day, on top of the event fee.</p>
+          <div id="extras"></div>
+        </fieldset>
         <label class="check"><input type="checkbox" id="listme"><span>Show <strong id="listname">my first name</strong> on this date's joiner list. Only joiners on the same date can see it, and never your number.</span></label>
         <label class="check"><input type="checkbox" id="agree"><span id="agree-text"></span></label>
         <p class="error" id="err" role="alert" tabindex="-1" hidden><svg width="18" height="18" aria-hidden="true"><use href="#i-alert"/></svg><span></span></p>
@@ -229,14 +242,33 @@ function start() {
   }).catch(() => {});
   $("listname").textContent = shortName(user.name);
 
+  // Extras picked so far, by name, kept with the pending booking. Never more than the joiners.
+  const picks = () => T.extras.map(x => ({ ...x, qty: Math.min(size, Math.max(0, Math.round(Number(p.extras?.[x.name])) || 0)) })).filter(x => x.qty);
+  function renderExtras() {
+    $("extras-box").hidden = !T.extras.length;
+    $("extras").innerHTML = T.extras.map((x, i) => { const n = picks().find(y => y.name === x.name)?.qty || 0;
+      return `<div class="extra"><label for="ex-${i}"><span>${escapeHtml(x.name)}</span><span class="meta">${peso(x.price)} per joiner</span></label>
+        <select class="input" id="ex-${i}" data-extra="${i}">${Array.from({ length: size + 1 }, (_, q) => `<option value="${q}"${q === n ? " selected" : ""}>${q ? `${q} ${q === 1 ? "joiner" : "joiners"}` : "None"}</option>`).join("")}</select></div>`; }).join("");
+  }
+  $("extras").addEventListener("change", e => {
+    const x = T.extras[e.target.dataset.extra]; if (!x) return;
+    p.extras = { ...p.extras, [x.name]: Number(e.target.value) }; delete p.requestId; setPending(p);
+    renderTotals();
+    const total = T.fee * size + picks().reduce((a, y) => a + y.price * y.qty, 0);
+    $("live").textContent = `Total for this booking: ${peso(total)}.`;
+  });
+
   function renderTotals() {
-    const dp = T.dp * size, balance = (T.fee - T.dp) * size;
+    const chosen = picks(), extrasTotal = chosen.reduce((a, x) => a + x.price * x.qty, 0);
+    const dp = T.dp * size, balance = (T.fee - T.dp) * size + extrasTotal;
     const jLabel = `${size} ${size === 1 ? "joiner" : "joiners"}`;
     $("sum-lines").innerHTML = `
       <div><dt>Date</dt><dd>${nice(p.date)}</dd></div>
       <div><dt>Meetup</dt><dd>${escapeHtml(pick.place)} · ${escapeHtml(pick.time)}</dd></div>
       <div><dt>Joiners</dt><dd>${size}</dd></div>
       <div><dt>Event fee</dt><dd>${peso(T.fee)} × ${size}</dd></div>
+      ${chosen.map(x => `<div><dt>${escapeHtml(x.name)}</dt><dd>${peso(x.price)} × ${x.qty}</dd></div>`).join("")}
+      ${chosen.length ? `<div><dt>Total with extras</dt><dd>${peso(T.fee * size + extrasTotal)}</dd></div>` : ""}
       <div><dt>After full DP received</dt><dd>${peso(balance)}</dd></div>
       <div class="now"><dt>DP due directly</dt><dd>${peso(dp)}</dd></div>`;
     $("pay-lead").textContent = `Reserve ${jLabel} for ${nice(p.date)}, then pay the ${peso(dp)} DP directly to ${T.org}. Your DP stays pending until the organizer records it.${holdNote}`;
@@ -263,6 +295,7 @@ function start() {
     });
     wireJoinerFields("rv");
     renderOwnAvatars();
+    renderExtras();   // the most of each extra follows the number of joiners
   };
   const showCountErr = msg => {
     const el = $("rv-count-err");
@@ -348,7 +381,8 @@ function start() {
     // after a dropped connection returns the same booking instead of a second one (TP-013).
     if (!p.requestId && crypto.randomUUID) { p.requestId = crypto.randomUUID(); setPending(p); }
     TP.book({ tripId: T.id, date: p.date, size, pickup: pick.place, pickupTime: pick.time, wallet, requestId: p.requestId,
-      walletNumber: jdPhone($("wnum").value), listed: $("listme").checked, companions: jd.companions, emergency: jd.emergency, booker: jd.booker })
+      walletNumber: jdPhone($("wnum").value), listed: $("listme").checked, companions: jd.companions, emergency: jd.emergency, booker: jd.booker,
+      extras: picks().map(({ name, price, qty }) => ({ name, price, qty })) })
       .then(b => {
         setPending(null); showDone(b); TP.track("reserved", { ref: b.ref });
         // "Save to my profile for next time": only after the booking succeeded. Not saving is harmless.
@@ -366,6 +400,7 @@ function start() {
       [`DP pending · send ${peso(b.dp)} to ${T.org}${b.holdUntil ? ` by ${holdTime(b.holdUntil)}` : ""}`, `Your slots are held until then. After paying, open My trips and enter the GCash or Maya reference: that keeps your slots while the organizer checks. With no reference by the deadline, the slots are released. No payment was taken here.`],
       [`Meetup ${nice(b.date)} · ${b.pickupTime} at ${b.pickup}`, "Be there 15 minutes early. The van leaves on time."],
       ["Check your balance in My trips", "The full fee remains outstanding until the organizer records your DP."],
+      ...(b.extrasTotal ? [[`Pay ${peso(b.extrasTotal)} for your extras on meetup day`, b.extras.map(x => `${x.name} × ${x.qty}`).join(", ")]] : []),
       [`Contact ${T.org} before departure`, "Ask for the coordinator and van details. Automated texts are not connected."],
       ...(missingJoiners(b) ? [[`Add ${missingJoiners(b) === 1 ? "1 joiner's" : `${missingJoiners(b)} joiners'`} details before ${nice(dueDate(b.date))}`, "Open My trips and tap Add details. The organizer needs every name to register your group."]] : []),
     ].map(([a, b2]) => `<li>${tick}<div><strong>${escapeHtml(a)}</strong><p class="meta">${escapeHtml(b2)}</p></div></li>`).join("");
