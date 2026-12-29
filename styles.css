@@ -399,6 +399,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   .header-actions { gap: var(--space-sm); }
   /* Signed out on a small phone: "Sign in" wins the space; the sign-in page links to organizer sign-up. */
   .header-actions:has(.signin-link) .post-link { display: none; }
+  html:lang(fil) :is(.post-link, .signin-link, .lang-btn) { padding-inline: var(--space-sm); letter-spacing: 0; }  /* longer words */
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
@@ -414,7 +415,11 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 .acct-menu .btn { width: 100%; }
 .acct-name { font-weight: 700; }
-.signin-link { padding: var(--space-sm) var(--space-md); min-height: 44px; }
+.signin-link, .lang-btn { padding: var(--space-sm) var(--space-md); min-height: 44px; }
+/* The language button (lang.js) is in the header only while signed out: after that it's in the account menu. */
+.header-actions:has(.acct) .lang-btn { display: none; }
+.lang-row { margin-top: var(--space-sm); }
+.lang-row .link-btn { padding-left: 0; }
 
 /* Prototype notice on account pages */
 .proto-note { display: flex; gap: var(--space-xs); align-items: flex-start; font-size: 15px; line-height: 1.5; color: var(--color-secondary); background: var(--color-card); border-radius: var(--rounded-md); padding: var(--space-sm) var(--space-md); }

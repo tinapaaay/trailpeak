@@ -211,6 +211,7 @@ function renderAccount() {
       <a class="btn btn-${user.role === "organizer" ? "secondary" : "primary"} label-caps" href="mytrips.html">My trips${updates ? `<span class="count" aria-hidden="true">${updates > 99 ? "99+" : updates}</span><span class="sr">, ${updates} new</span>` : ""}</a>
       <a class="btn btn-secondary label-caps" href="profile.html">Profile</a>
       ${user.role === "organizer" ? '<a class="btn btn-primary label-caps" href="dashboard.html">Dashboard</a><a class="btn btn-secondary label-caps" href="organize.html">Post a trip</a>' : `<a class="btn btn-secondary label-caps" href="organizer-signup.html">${user.organizerStatus === "pending" ? "Application status" : "Become an organizer"}</a>`}
+      ${typeof LANG === "undefined" ? "" : langButton("btn btn-secondary label-caps").outerHTML}
       <button type="button" class="btn btn-secondary label-caps" id="signout">Sign out</button>
     </div>
   </details>`;

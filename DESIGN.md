@@ -724,3 +724,13 @@ TrailPeak installs to the home screen as a standalone app: a `primary` square ic
 
 **`offline-bar`** (dashboard, when the bookings can't load and a saved list exists): the same lake-blue `tertiary-tint` panel as the Activity banner, with a `tertiary` alert icon, "**Offline.** Joiner list as of 6:42 AM, Sat, Dec 20. Reconnect to update." (or "**Can't reach TrailPeak.**" when the phone has signal but the server doesn't answer) and a `button-secondary` "Reload". Lake blue, not `error`: the list still works, so it's information, not a failure. In this state only the joiner list shows. Activity, money tiles, trips, payouts and every button that changes a booking are hidden, not disabled, so nothing looks clickable that can't work. "Copy joiner list" and the check-in boxes stay. When more than one date is saved, a `label-field` "Date" select above the list picks between them.
 
+## English and Filipino (TP-046)
+
+The joiner's pages come in English and Filipino (ADR-021). English is the default and is never changed without a tap; the choice is remembered on the device. Organizer pages are in English for now.
+
+**`lang-btn`**: a `button-secondary` in the header while signed out, left of "Sign in", because shared trip links bring first-time visitors there. Signed in, it moves to the account menu, above "Sign out". Every joiner page also has it as a text button at the end of the footer. It's always named in the language it leads to ("Filipino" or "English", never "Language"), so someone who can't read the page can still find it.
+
+- **Voice:** conversational, "mo" and "ka", short verbs on buttons ("Mag-reserve", "I-cancel"). Words hikers already say in English stay in English: DP, slot, joiner, organizer, pick-up, trip, booking, reference. "DP pending" and "DP received" stay the same in both, because organizers and joiners talk about them.
+- **Dates, times and prices stay as they are** ("Thu, Jan 1", "₱500"). What people wrote (trip names, itineraries, reviews) is never translated.
+- **Filipino runs longer.** Allow for about a third more text. On phones the header buttons use 8px side padding and no letter spacing in Filipino.
+- **Terms and privacy** show a line in Filipino saying the English version decides if the two differ.
