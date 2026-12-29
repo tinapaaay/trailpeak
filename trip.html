@@ -73,7 +73,8 @@
   content: ""; position: absolute; bottom: 6px; width: 5px; height: 5px; border-radius: 50%; corner-shape: round; background: var(--color-tertiary);
 }
 .day.open:hover { box-shadow: inset 0 0 0 1px var(--color-tertiary); }
-.day.full { text-decoration: line-through; }
+.day.full { text-decoration: line-through; cursor: pointer; }
+.day.full:hover { box-shadow: inset 0 0 0 1px var(--color-border); }
 /* Closed: the organizer stopped new bookings (dashed outline). Cancelled: dashed and crossed out. */
 .day.closed, .day.cancelled { border: 1px dashed var(--color-secondary); }
 .day.cancelled { text-decoration: line-through; }
@@ -198,6 +199,9 @@
 .book .fine a { color: var(--color-surface); }
 .others { display: grid; gap: var(--space-sm); }
 .others[hidden] { display: none; }
+/* "Tell me if slots open" on a full date (TP-047) */
+.slot-alert { display: grid; gap: var(--space-sm); }
+.slot-alert[hidden], #sa-note:empty { display: none; }
 .others button { min-height: 44px; border: 0; border-radius: var(--rounded-md); padding: var(--space-sm) var(--space-md); background: var(--color-surface); color: var(--color-on-surface); font: 400 17px/1.4 var(--font-body); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-md); text-align: left; cursor: pointer; }
 .others button:hover { background: var(--color-neutral); }
 .others button strong { color: var(--color-primary); }
@@ -437,6 +441,8 @@
       <p class="fine" id="dp-note"></p>
       <p class="fine" id="reserve-note" aria-live="polite"></p>
       <div class="others" id="others" role="group" aria-labelledby="others-label" hidden></div>
+      <div class="slot-alert" id="slot-alert" role="group" aria-labelledby="sa-h" tabindex="-1" hidden></div>
+      <p class="fine" id="sa-note" role="status"></p>
     </aside>
   </div>
 </main>
@@ -610,11 +616,11 @@ function buildCalendar() {
     else if (T.trailClosed?.[iso] && st !== "cancelled") html += `<button type="button" class="day closed" disabled aria-label="${nice(iso)}, closed: ${esc(T.trailClosed?.[iso].mountain)} is closed">${d}</button>`;
     else if (st === "closed") html += `<button type="button" class="day closed" disabled aria-label="${nice(iso)}, closed: the organizer isn't taking new bookings">${d}</button>`;
     else if (st === "cancelled") html += `<button type="button" class="day cancelled" disabled aria-label="${nice(iso)}, cancelled">${d}</button>`;
-    else if (st === "full") html += `<button type="button" class="day full" disabled aria-label="${nice(iso)}, full">${d}</button>`;
+    else if (st === "full") html += `<button type="button" class="day full" data-date="${iso}" aria-pressed="${iso === picked}" aria-label="${nice(iso)}, full">${d}</button>`;   // can be chosen, for the slot alert
     else html += `<button type="button" class="day open" data-date="${iso}" aria-pressed="${iso === picked}" aria-label="${nice(iso)}, ${left} ${left === 1 ? "slot" : "slots"} left">${d}</button>`;
   }
   $("cal").innerHTML = html;
-  $("cal").querySelectorAll(".day.open").forEach(b => b.addEventListener("click", () => { picked = b.dataset.date; chose = true; update(); }));
+  $("cal").querySelectorAll(".day[data-date]").forEach(b => b.addEventListener("click", () => { picked = b.dataset.date; chose = true; $("sa-note").textContent = ""; update(); }));
 }
 
 async function renderGoing() {
@@ -683,6 +689,47 @@ function renderOthers() {
   box.innerHTML = box.dataset.drawn = html;
   if (had) (box.querySelector(`[data-other="${had}"]`) || $("reserve")).focus();
 }
+// Slot alerts (TP-047). alerts: this visitor's waiting alerts by date, or null while they aren't
+// known or this database has none yet; then nothing is offered.
+let alerts = null;
+function renderSlotAlert() {
+  const box = $("slot-alert"), user = getUser(), left = T.departures[picked], most = Math.min(T.capacity?.[picked] || GROUP, 20), mine = alerts?.[picked];
+  const takesBookings = isListed(T) && T.dateStatus?.[picked] !== "closed" && T.dateStatus?.[picked] !== "cancelled" && !T.trailClosed?.[picked];
+  const offer = alerts && takesBookings && user?.id !== T.organizerId && size >= left && left < most;
+  let html = "";
+  if (mine) html = `<p id="sa-h"><strong>Alert on: ${mine} ${mine === 1 ? "slot" : "slots"}, ${nice(picked)}</strong></p>
+    <p class="fine">You'll get one update in My trips if they open. An alert doesn't reserve a slot.</p>
+    <button type="button" class="btn btn-on-dark label-caps" data-alert="stop">Stop this alert</button>`;
+  else if (offer) {
+    const start = Math.min(most, Math.max(want, left + 1));
+    html = `<p id="sa-h"><strong>${left ? "Need more slots on this date?" : "Waiting for this date?"}</strong></p>
+    <label class="field-label" for="sa-size">Slots you need</label>
+    <select id="sa-size">${Array.from({ length: most - left }, (_, i) => left + 1 + i).map(n => `<option value="${n}"${n === start ? " selected" : ""}>${n}</option>`).join("")}</select>
+    <button type="button" class="btn btn-on-dark label-caps" data-alert="set">Tell me if they open</button>
+    <p class="fine">You'll get one update in My trips. An alert doesn't reserve a slot: whoever books first gets it.</p>`;
+  }
+  box.hidden = !html;
+  if (box.dataset.drawn !== html) box.innerHTML = box.dataset.drawn = html;   // unchanged: keep focus and the number chosen
+}
+async function loadSlotAlerts() {
+  if (!TP.online) return;
+  // Signed out: still offered; the button leads to signing in first.
+  try { alerts = getUser() ? Object.fromEntries((await TP.slotAlerts()).filter(a => a.tripId === T.id).map(a => [a.date, a.size])) : {}; }
+  catch { alerts = null; }
+  if (picked) renderSlotAlert();
+}
+$("slot-alert").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-alert]"); if (!btn || btn.disabled) return;
+  if (!getUser()) { rememberNext("trip.html#" + T.id); location.href = "signin.html"; return; }
+  const date = picked, on = btn.dataset.alert === "set", n = on ? Number($("sa-size").value) : 0;
+  btn.disabled = true; $("sa-note").textContent = "";
+  try {
+    if (on) { await TP.setSlotAlert(T.id, date, n); alerts[date] = n; } else { await TP.stopSlotAlert(T.id, date); delete alerts[date]; }
+    renderSlotAlert(); $("sa-note").textContent = on ? "Alert saved." : "Alert stopped.";
+    if (!$("slot-alert").hidden) $("slot-alert").focus();
+  } catch (err) { btn.disabled = false; $("sa-note").textContent = err.message; btn.focus(); }
+});
+
 $("others").addEventListener("click", e => {
   const d = e.target.closest("[data-other]")?.dataset.other;
   if (!d) return;
@@ -694,7 +741,7 @@ $("others").addEventListener("click", e => {
 function update() {
   const left = T.departures[picked];
   size = Math.max(1, Math.min(size, left));
-  $("cal").querySelectorAll(".day.open").forEach(b => b.setAttribute("aria-pressed", b.dataset.date === picked));
+  $("cal").querySelectorAll(".day[data-date]").forEach(b => b.setAttribute("aria-pressed", b.dataset.date === picked));
   const slots = `${left} of ${GROUP} slots left`;
   $("picked-date").textContent = nice(picked);
   $("picked-slots").textContent = slots;
@@ -730,6 +777,7 @@ function update() {
       : "This trip is archived and no longer takes bookings.";
   }
   renderOthers();
+  renderSlotAlert();
   renderGoing();
 }
 
@@ -811,7 +859,7 @@ TP.onTrips = () => {
 };
 
 renderStatic();
-if (picked) { buildCalendar(); update(); document.querySelector(".mobile-bar").hidden = false; } else noDates();
+if (picked) { loadSlotAlerts(); buildCalendar(); update(); document.querySelector(".mobile-bar").hidden = false; } else noDates();
 // Fresh data may have been saved after trips.js read the old copy but before TP.onTrips existed.
 TP.onTrips();
 // And keep checking while the page is on screen. Coming back to the tab also checks (api.js), but

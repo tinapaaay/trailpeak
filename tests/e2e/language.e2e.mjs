@@ -90,6 +90,20 @@ try {
     check("several mountains and extras: no English left", await page.locator("#peaks-sec").isVisible() && await page.locator("#extras-box").isVisible() && !(await leftovers(page)).length, await leftovers(page));
     await pending(page); await page.goto(`${base}/reserve.html${J}`); await page.waitForTimeout(800); await page.locator("#ex-0").selectOption("2"); await page.waitForTimeout(200);
     check("choosing extras: no English left", /Kabuuan kasama ang dagdag/.test(await page.locator("#sum-lines").innerText()) && !(await leftovers(page)).length, await leftovers(page));
+    // Slot alerts (TP-047): asking on a full date, then stopping it in My trips.
+    await page.unroute("**/test-api"); let alerts = [];
+    await page.route("**/test-api", async r => {
+      const q = JSON.parse(r.request().postData() || "{}");
+      if (q.name === "all_slots") return r.fulfill({ json: { data: [{ trip_id: "receipt-test", date: "2099-01-01", left_count: 0, status: "open" }], error: null } });
+      if (q.table === "slot_alerts") return r.fulfill({ json: { data: alerts, error: null } });
+      if (q.name === "set_slot_alert") { alerts = [{ trip_id: "receipt-test", date: "2099-01-01", size: q.args.p_size }]; return r.fulfill({ json: { data: {}, error: null } }); }
+      await r.continue();
+    });
+    await page.goto(`${base}/index.html${J}`); await page.waitForTimeout(1200); await page.goto(`${base}/trip.html${J}#receipt-test`); await page.waitForTimeout(900);
+    const offered = await leftovers(page); await page.locator('[data-alert="set"]').click(); await page.waitForTimeout(400);
+    check("slot alert: no English left", !offered.length && await page.locator('[data-alert="stop"]').isVisible() && !(await leftovers(page)).length, [offered, await leftovers(page)]);
+    await page.goto(`${base}/mytrips.html${J}`); await page.waitForTimeout(900);
+    check("slot alerts in My trips: no English left", await page.locator("#sa-sec").isVisible() && !(await leftovers(page)).length, await leftovers(page));
     await page.unroute("**/test-api"); await page.goto(`${base}/index.html${J}`); await page.waitForTimeout(1200);
     await page.goto(`${base}/privacy.html${J}`); await page.waitForTimeout(500);
     check("the policy says the English version decides", await page.locator("[data-lang-note]").isVisible());

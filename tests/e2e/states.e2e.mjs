@@ -814,6 +814,45 @@ try {
     is(await e.getByLabel("Name of mountain 2").inputValue(), "Mt. Steep", "typed mountain back"); is(await e.getByLabel("Price per joiner of extra 1").inputValue(), "250", "extra back");
     await e.getByLabel("Remove extra 1").click(); is(await e.evaluate(() => document.activeElement.id), "add-extra", "focus after removing the last one");
   });
+  // ---- Slot alerts (TP-047): Jan 1 is full, Jan 2 has 3 of 10 left
+  const alertDb = (over = {}) => { const st = { alerts: [], calls: [] };
+    st.answer = q => { const custom = over[q.name]; if (custom) return custom;
+      if (q.name === "all_slots") return { data: [["2099-01-01", 0], ["2099-01-02", 3]].map(([date, left_count]) => ({ trip_id: "receipt-test", date, left_count, status: "open" })), error: null };
+      if (q.table === "slot_alerts") return { data: st.alerts, error: null };
+      if (q.name === "set_slot_alert") { st.calls.push(q.args); st.alerts = [{ trip_id: q.args.p_trip, date: q.args.p_date, size: q.args.p_size }]; return { data: {}, error: null }; }
+      if (q.name === "stop_slot_alert") { st.calls.push("stop " + q.args.p_date); st.alerts = []; return { data: null, error: null }; } };
+    return st; };
+  await step("Slot alert: a full date can be chosen, asked about, remembered and stopped, on a phone with the keyboard", async () => {
+    const st = alertDb(), p = await open({ query: J, width: 375, answer: st.answer }); await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    is(await p.locator("#slot-alert").isVisible(), false, "offered on a date with room");
+    await p.locator('.day.full[data-date="2099-01-01"]').focus(); await p.keyboard.press("Enter");
+    is(await p.locator('.day.full').getAttribute("aria-pressed"), "true", "chosen"); is(await p.locator("#reserve").getAttribute("aria-disabled"), "true", "Reserve stays off");
+    has(await p.locator("#others").innerText(), /Jan 2/, "another date is still suggested first"); has(await p.locator("#slot-alert").innerText(), /doesn't reserve a slot/, "explained");
+    await p.getByLabel("Slots you need").selectOption("4"); await p.locator('[data-alert="set"]').focus(); await p.keyboard.press("Enter");
+    await p.getByText("Alert on: 4 slots").waitFor(); is(JSON.stringify(st.calls), '[{"p_trip":"receipt-test","p_date":"2099-01-01","p_size":4}]', "sent"); is(await focused(p), "slot-alert", "focus");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll");
+    await p.reload(); await settle(p); await p.locator(".day.full").click(); await p.getByText("Alert on: 4 slots").waitFor();
+    await p.locator('[data-alert="stop"]').click(); await p.getByText("Alert stopped.").waitFor(); is(await p.locator('[data-alert="set"]').isVisible(), true, "offered again"); is(st.calls.at(-1), "stop 2099-01-01", "stopped");
+  });
+  await step("Slot alert: a group bigger than what's left is offered one from the next size up; errors show and can be retried", async () => {
+    const p = await open({ query: J, answer: alertDb({ set_slot_alert: { data: null, error: { message: "There are enough slots now. Reload the page to reserve them." } } }).answer }); await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    await p.locator("#plus").click(); is(await p.locator("#slot-alert").isVisible(), false, "2 of 3"); await p.locator("#plus").click();
+    is((await p.locator("#sa-size option").allInnerTexts()).join(), "4,5,6,7,8,9,10", "sizes"); await p.locator('[data-alert="set"]').click(); await p.getByText("There are enough slots now.").waitFor();
+    is(await p.locator('[data-alert="set"]').isEnabled(), true, "can retry");
+  });
+  await step("Slot alert: not offered to the trip's organizer, on a closed date, or before the database has alerts", async () => {
+    const full = async (answer, query = J) => { const p = await open({ query, answer }); await p.goto(`${base}/trip.html${query}#receipt-test`); await settle(p); const d = p.locator(".day.full"); if (await d.count()) await d.first().click(); return p.locator("#slot-alert").isVisible(); };
+    const st = alertDb(); is(await full(st.answer, ""), false, "organizer");
+    is(await full(q => q.table === "slot_alerts" ? no : st.answer(q)), false, "older database");
+    is(await full(q => q.name === "all_slots" ? { data: [{ trip_id: "receipt-test", date: "2099-01-01", left_count: 0, status: "closed" }], error: null } : st.answer(q)), false, "closed date");
+  });
+  await step("My trips: waiting alerts can be stopped, and an opened slot leads to the trip and is marked read", async () => {
+    let read; const st = alertDb(); st.alerts = [{ trip_id: "receipt-test", date: "2099-01-01", size: 2 }];
+    const p = await open({ query: J, width: 375, answer: q => q.table === "joiner_activity" && !q.count ? { data: [{ id: 901, trip_id: "receipt-test", date: "2099-01-02", kind: "slots_open", summary: "Slots opened on Local receipt test hike, Fri, Jan 2: 3 left, and you asked for 2. This alert doesn't hold them, so reserve soon.", created_at: "2026-12-29T00:00:00Z", read_at: null }], error: null } : q.name === "mark_joiner_activity_read" ? (read = q.args.p_ids, { data: 1, error: null }) : st.answer(q) });
+    await p.goto(`${base}/mytrips.html${J}`); await settle(p);
+    has(await p.locator("#sa-list").innerText(), /Local receipt test hike[\s\S]*Jan 1[\s\S]*2 slots/, "listed"); await p.locator("[data-sa]").click(); await p.locator("#sa-sec").waitFor({ state: "hidden" }); is(st.calls.at(-1), "stop 2099-01-01", "stopped"); is(await focused(p), "main", "focus");
+    await p.getByRole("button", { name: /^View trip/ }).click(); await p.waitForURL(/trip\.html/); is(String(read), "901", "marked read");
+  });
   const older = await open({ query: J, answer: q => q.name === "closed_departures" ? { data: null, error: { message: "Could not find the function" } } : undefined });
   await step("A database without closures yet: pages still load and dates are bookable", async () => {
     await older.goto(`${base}/trip.html${J}#receipt-test`); await settle(older);
