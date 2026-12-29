@@ -1,0 +1,4 @@
+Person,Date,Topic,Type (did or said),What happened or was said,Number (minutes / messages / pesos / hours),Decision it affects
+Organizer A,2027-01-05,DP hold,did,EXAMPLE: waited until 9 PM then gave the slot to the next person,5 hours,DP hold time (#13)
+Organizer A,2027-01-05,Fee,said,EXAMPLE: would pay a small amount per joiner,20 pesos,Who pays and how much (#30)
+Joiner 1,2027-01-06,Trust,did,EXAMPLE: asked a friend about the organizer before sending the DP,,FAQ (#45)

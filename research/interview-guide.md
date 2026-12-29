@@ -1,6 +1,6 @@
 # TrailPeak interview guide (for later)
 
-Issue: #26 (TP-021). Run these after the pilot build is ready. **Prefer forms?** See [survey-forms.md](survey-forms.md): the same questions as Google Forms, plus a 15-minute organizer call for the story questions. Aim for 3–5 organizers and 5 joiners, about 20–30 minutes each, by video call or in person.
+Issue: #26 (TP-021). Run these after the pilot build is ready. **Prefer forms?** See [survey-forms.md](survey-forms.md): the same questions as Google Forms, plus a 15-minute organizer call for the story questions. **Invitations, consent, notes and the decision table** are in [interview-kit.md](interview-kit.md). Aim for 3–5 organizers and 5 joiners, about 20–30 minutes each, by video call or in person.
 
 **Rule for every interview:** ask about their **last real trip**, not opinions about TrailPeak. "Walk me through…" beats "Would you use…?". Write down what they *did*; keep opinions in a separate column.
 
@@ -31,6 +31,8 @@ Before you start: say why you're asking, that there are no wrong answers, and as
 12. How do you keep the joiner list today (notes, spreadsheet, chat)? What do you need from each joiner: full name, age, emergency contact?
 13. Do you register names at the jump-off? What happens when a joiner sends names late?
 14. How do you handle minors?
+14a. Do you ask about health, like asthma or allergies? How, and when? *(They describe what they do, not anyone's details.)*
+14b. Has knowing, or not knowing, ever changed what you did on a trip?
 
 ### Trust and money
 15. If a site collected the DP for you and sent it to your GCash minus a fee, what would worry you?
@@ -54,6 +56,7 @@ Before you start: say why you're asking, that there are no wrong answers, and as
 ### Groups and details
 5. Did you book alone or for a barkada? Who sent the names? Did anyone drop out?
 6. Were you asked for an emergency contact? How did that feel?
+6a. Did the organizer ask about your health? How did they ask, and how did that feel? *(No need to say what you answered.)*
 
 ### Cancellations
 7. Have you ever cancelled or had a trip cancelled? What happened to your DP?
