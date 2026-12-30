@@ -82,6 +82,12 @@ r = await as(J, `update public.profiles set organizer_status='approved', role='o
 check("A joiner still can't approve themselves directly", !r.ok, r);
 r = await publish(J, "j-trip");
 check("...or publish", !r.ok, r);
+r = await owner(`update public.profiles set role='organizer', organizer_status='pending' where id='${J}'`);
+check("An organizer role without approved status can't publish", r.ok, r);
+r = await publish(J, "pending-trip");
+check("...even when an inconsistent profile has the organizer role", !r.ok, r);
+r = await owner(`update public.profiles set role='joiner', organizer_status='none' where id='${J}'`);
+check("The inconsistent test profile is restored", r.ok, r);
 r = await owner(`select count(*)::int n from pg_proc where proname in ('approve_organizer','revoke_organizer')`);
 check("Only one version of each approval function exists", r.rows[0].n === 2, r);
 
