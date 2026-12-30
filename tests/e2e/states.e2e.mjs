@@ -790,6 +790,13 @@ try {
     await d.goto(`${base}/dashboard.html`); await settle(d);
     has(await d.locator("#joiners-sub").innerText(), /extras: Tent × 2/, "to prepare"); has(await d.locator(".joiners tbody tr").first().innerText(), /Extras: Tent × 2[\s\S]*₱3,498/, "row");
   });
+  await step("Dashboard: extras are counted whatever they're called, even names JavaScript objects already use", async () => {
+    const x = (name, qty) => ({ name, price: 100, qty });
+    const row = (ref, extras) => ({ ref, trip_id: "receipt-test", date: "2099-01-01", size: 2, pickup: "Cubao", pickup_time: "2 AM", dp: 1000, balance: 1998, wallet: "GCash", status: "confirmed", companions: [], emergency: null, hold_until: null, dp_sent_at: null, booker: { age: "adult" }, joiner_name: ref, joiner_phone: "", extras, extras_total: 300 });
+    const d = await open({ answer: q => q.name === "organizer_bookings" ? { data: [row("TP-A", [x("constructor", 1), x("__proto__", 2)]), row("TP-B", [x("constructor", 2), x("__proto__", 1)])], error: null } : undefined });
+    await d.goto(`${base}/dashboard.html`); await settle(d);
+    has(await d.locator("#joiners-sub").innerText(), /extras: constructor × 3, __proto__ × 3$/, "to prepare");
+  });
   await step("Organizer: adds a listed and a typed mountain and an extra, fixes mistakes, saves, and edits them again", async () => {
     let sent; const p = await open({ width: 375, answer: q => { if (q.table === "trips" && q.update) { sent = q.update.details; return { data: null, error: null }; } } });
     await p.goto(`${base}/organize.html?edit=receipt-test`); await settle(p);
