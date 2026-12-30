@@ -335,8 +335,17 @@ TP.sendCode = async email => {
   // The email's link comes back to this site's sign-in page (it must be in Supabase's Redirect URLs),
   // keeping "?as=organizer" so organizer sign-up continues even if the link opens in a new tab.
   const back = new URL("signin.html" + (/[?&]as=organizer\b/.test(location.search) ? "?as=organizer" : ""), location.href).href;
-  const { error } = await TP.db.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: back } });
-  if (error) throw new Error(error.message);
+  let error;
+  try { ({ error } = await TP.db.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: back } })); }
+  catch (e) { error = e || new Error("network"); }
+  // A failed send must say so and say what to do next; never a "link sent" message (TP-006).
+  if (error) {
+    const m = String(error.message || "");
+    if (/rate|limit|seconds/i.test(m)) throw new Error("Too many emails sent just now. Wait a few minutes, then try again.");
+    if (/fetch|network|failed to|timeout/i.test(m) || error.status === 0) throw new Error("We couldn't reach the server, so no email was sent. Check your internet connection and try again.");
+    if (/invalid/i.test(m) && /email/i.test(m)) throw new Error("That email address doesn't look right. Check it for typos and try again.");
+    throw new Error("We couldn't send the sign-in email, so no link is on its way. Try again in a few minutes, check the address, or use Google sign-in instead.");
+  }
 };
 // Which sign-in methods are turned on in Supabase (Authentication → Sign In / Providers).
 TP.providers = async () => {
