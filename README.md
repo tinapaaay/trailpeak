@@ -63,6 +63,8 @@ Why TrailPeak is built the way it is: [docs/adr/](docs/adr/README.md), starting 
 
 Interview questions for organizers and joiners (to run before the pilot decision): [research/interview-guide.md](research/interview-guide.md).
 
+The continue, revise or stop record for the pilot: [docs/pilot-decision.md](docs/pilot-decision.md).
+
 ## Design system
 
 All colors, type, spacing, shapes and components are defined in [DESIGN.md](DESIGN.md) (direction: Trail Map). Read it before building or restyling any UI, and update it in the same change when you add or alter a token or component.
