@@ -65,10 +65,11 @@ if(process.env.PREVIEW_HOSTILE){
  const X=`x'"><img src=x data-xss=1 onerror=window.__xss=1>`;
  const keep=new Set();
  const evil=(v,k)=>keep.has(k)?v:typeof v==='string'?X:Array.isArray(v)?v.map(i=>evil(i)):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([a,b])=>[a,evil(b,a)])):v;
- const bad={...evil(details),level:X,kind:X,score:X,masl:X,group:X,fee:X,dp:X,reviews:X,rating:X,page:'javascript:window.__xss=1',photoUrl:X,contact:X,notice:['alert',X],itinerary:[[X,X]],guide:{name:X,exp:X},reviewList:[[X,'2026-01-01',5,X]]};
+ const bad={...evil(details),level:X,kind:X,score:X,masl:X,group:X,fee:X,dp:X,reviews:X,rating:X,page:'javascript:window.__xss=1',photoUrl:X,contact:X,notice:['alert',X],peaks:[{title:X,place:X,masl:500,score:9,own:true}],extras:[{name:X,price:300}],itinerary:[[X,X]],guide:{name:X,exp:X},reviewList:[[X,'2026-01-01',5,X]]};
  await db.query("update trips set org_name=$1,details=$2",[X,bad]);
  await db.query("update profiles set name=$1,org=case when org is null then null else $1 end",[X]);
  await db.query("update bookings set pickup=$1,pickup_time=$1,display_name=$1,listed=true,note=$1,names=$1,companions=$2::jsonb,emergency=$3::jsonb",[X,JSON.stringify([{name:X,age:'minor',guardian:1,relation:X,phone:X}]),JSON.stringify({name:X,relation:X,phone:X})]);
+ await db.query("update bookings set extras=$1::jsonb,extras_total=300",[JSON.stringify([{name:X,price:300,qty:1}])]);
  await db.query("update outside_bookings set name=$1,pickup=$1,pickup_time=$1",[X]);
  await db.query("update organizer_activity set summary=$1",[X]);
  await db.query("update joiner_activity set summary=$1",[X]);

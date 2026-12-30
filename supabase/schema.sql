@@ -348,7 +348,10 @@ CREATE TABLE public.bookings (
     size_released integer,
     payment_status text DEFAULT 'none'::text NOT NULL,
     refund_status text DEFAULT 'none'::text NOT NULL,
+    extras jsonb DEFAULT '[]'::jsonb NOT NULL,
+    extras_total integer DEFAULT 0 NOT NULL,
     CONSTRAINT bookings_dp_reference_check CHECK (((dp_reference IS NULL) OR ((char_length(dp_reference) >= 1) AND (char_length(dp_reference) <= 40)))),
+    CONSTRAINT bookings_extras_total_check CHECK ((extras_total >= 0)),
     CONSTRAINT bookings_payment_status_check CHECK ((payment_status = ANY (ARRAY['none'::text, 'pending'::text, 'confirmed'::text, 'failed'::text]))),
     CONSTRAINT bookings_refund_status_check CHECK ((refund_status = ANY (ARRAY['none'::text, 'pending'::text, 'completed'::text, 'declined'::text]))),
     CONSTRAINT bookings_size_check CHECK (((size >= 1) AND (size <= 20))),
@@ -358,10 +361,10 @@ CREATE TABLE public.bookings (
 
 
 --
--- Name: book_trip(text, date, integer, text, text, text, text, text, boolean, jsonb, jsonb, jsonb, uuid); Type: FUNCTION; Schema: public; Owner: -
+-- Name: book_trip(text, date, integer, text, text, text, text, text, boolean, jsonb, jsonb, jsonb, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.book_trip(p_trip text, p_date date, p_size integer, p_pickup text, p_pickup_time text, p_wallet text, p_wallet_number text, p_names text, p_listed boolean, p_companions jsonb DEFAULT '[]'::jsonb, p_emergency jsonb DEFAULT NULL::jsonb, p_booker jsonb DEFAULT NULL::jsonb, p_request uuid DEFAULT NULL::uuid) RETURNS public.bookings
+CREATE FUNCTION public.book_trip(p_trip text, p_date date, p_size integer, p_pickup text, p_pickup_time text, p_wallet text, p_wallet_number text, p_names text, p_listed boolean, p_companions jsonb DEFAULT '[]'::jsonb, p_emergency jsonb DEFAULT NULL::jsonb, p_booker jsonb DEFAULT NULL::jsonb, p_request uuid DEFAULT NULL::uuid, p_extras jsonb DEFAULT NULL::jsonb) RETURNS public.bookings
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -373,6 +376,7 @@ declare
   who public.profiles;
   b public.bookings;
   people jsonb;
+  picked jsonb;
 begin
   if me is null then raise exception 'Sign in to reserve.'; end if;
   people := public.clean_details(p_companions, p_size, p_emergency);
@@ -401,9 +405,10 @@ begin
   if public.slots_left(p_trip, p_date) < p_size then raise exception 'Not enough slots left on this date.'; end if;
   select * into t from public.trips where id = p_trip;
   if t.organizer_id is null then raise exception 'This is a demo trip. Try the separate demo; no live reservation or payment is created.'; end if;
+  picked := public.price_extras(t.details -> 'extras', p_extras, p_size);
   select * into who from public.profiles where id = me;
   insert into public.bookings (ref, trip_id, date, user_id, size, pickup, pickup_time, dp, balance,
-                               wallet, wallet_number, names, listed, display_name, companions, emergency, hold_until, booker, request_id)
+                               wallet, wallet_number, names, listed, display_name, companions, emergency, hold_until, booker, request_id, extras, extras_total)
   values ('TP-' || upper(substr(md5(random()::text), 1, 6)), p_trip, p_date, me, p_size, p_pickup, p_pickup_time,
           (t.details ->> 'dp')::int * p_size,
           ((t.details ->> 'fee')::int - (t.details ->> 'dp')::int) * p_size,
@@ -417,7 +422,7 @@ begin
           people,
           jsonb_build_object('name', left(trim(p_emergency ->> 'name'), 100), 'relation', left(trim(coalesce(p_emergency ->> 'relation', '')), 40),
                              'phone', left(trim(p_emergency ->> 'phone'), 20)),
-          public.dp_hold_until(p_date), bk, p_request)
+          public.dp_hold_until(p_date), bk, p_request, picked, public.extras_sum(picked))
   returning * into b;
   return b;
 end $$;
@@ -793,7 +798,7 @@ begin
   -- Wait for any booking being made right now on these dates (ADR-009 locks the date first), so it
   -- is counted below; one that starts after this waits for the closure and is refused.
   perform 1 from public.departures d join public.trips t on t.id = d.trip_id
-    where public.closure_covers(c.mountain, t.details ->> 'title') and d.date >= p_from and (p_until is null or d.date <= p_until)
+    where public.closure_covers_trip(c.mountain, t.details) and d.date >= p_from and (p_until is null or d.date <= p_until)
     order by d.trip_id, d.date for update of d;
   insert into public.organizer_activity (organizer_id, trip_id, date, kind, summary)
   select t.organizer_id, t.id, d.date, 'trail_closed',
@@ -803,12 +808,12 @@ begin
    where t.organizer_id is not null and d.status <> 'cancelled' and d.date >= public.ph_today()
      and exists (select 1 from public.closure_on(t.id, d.date) x where x.id = c.id);
   return query
-    select case when public.closure_covers(c.mountain, t.details ->> 'title') then 'closed' else 'similar name, NOT closed' end,
+    select case when public.closure_covers_trip(c.mountain, t.details) then 'closed' else 'similar name, NOT closed' end,
            t.details ->> 'title', t.org_name, d.date, public.seats_taken(t.id, d.date)
       from public.departures d join public.trips t on t.id = d.trip_id
      where t.organizer_id is not null and d.status <> 'cancelled' and d.date >= greatest(p_from, public.ph_today()) and (p_until is null or d.date <= p_until)
-       and (public.closure_covers(c.mountain, t.details ->> 'title')
-         or ' ' || public.mountain_key(t.details ->> 'title') || ' ' like '% ' || split_part(k, ' ', 1) || ' %')
+       and (public.closure_covers_trip(c.mountain, t.details)
+         or exists (select 1 from public.trip_mountains(t.details) m where ' ' || public.mountain_key(m) || ' ' like '% ' || split_part(k, ' ', 1) || ' %'))
      order by 1, 4, 2;
 end $$;
 
@@ -843,6 +848,18 @@ $$;
 
 
 --
+-- Name: closure_covers_trip(text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.closure_covers_trip(p_closed text, p_details jsonb) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select exists (select 1 from public.trip_mountains(p_details) m where public.closure_covers(p_closed, m));
+$$;
+
+
+--
 -- Name: mountain_closures; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -873,7 +890,7 @@ CREATE FUNCTION public.closure_on(p_trip text, p_date date) RETURNS SETOF public
     SET search_path TO 'public'
     AS $$
   select c.* from public.mountain_closures c join public.trips t on t.id = p_trip
-   where public.closure_covers(c.mountain, t.details ->> 'title')
+   where public.closure_covers_trip(c.mountain, t.details)
      and p_date >= c.starts_on and (c.ends_on is null or p_date <= c.ends_on)
      and (c.reopened_from is null or p_date < c.reopened_from)
    order by least(c.ends_on, c.reopened_from - 1) desc nulls first, c.id desc
@@ -1005,6 +1022,34 @@ begin
   perform public.flag_overdue_details();
   perform public.clear_old_details();   -- 30-day deletion (TP-017)
   return n;
+end $$;
+
+
+--
+-- Name: extras_sum(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.extras_sum(p_extras jsonb) RETURNS integer
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(sum((x ->> 'price')::int * (x ->> 'qty')::int), 0)::int from jsonb_array_elements(p_extras) x;
+$$;
+
+
+--
+-- Name: fit_booking_extras(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fit_booking_extras() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.extras := coalesce((select jsonb_agg(x || jsonb_build_object('qty', least((x ->> 'qty')::int, new.size)) order by i)
+                            from jsonb_array_elements(new.extras) with ordinality e(x, i)), '[]'::jsonb);
+  new.extras_total := public.extras_sum(new.extras);
+  return new;
 end $$;
 
 
@@ -1532,7 +1577,7 @@ $$;
 -- Name: organizer_bookings(); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.organizer_bookings() RETURNS TABLE(ref text, trip_id text, date date, size integer, pickup text, pickup_time text, dp integer, balance integer, wallet text, joiner_name text, joiner_phone text, status text, created_at timestamp with time zone, companions jsonb, emergency jsonb, hold_until timestamp with time zone, dp_reference text, dp_sent_at timestamp with time zone, expired_at timestamp with time zone, booker jsonb)
+CREATE FUNCTION public.organizer_bookings() RETURNS TABLE(ref text, trip_id text, date date, size integer, pickup text, pickup_time text, dp integer, balance integer, wallet text, joiner_name text, joiner_phone text, status text, created_at timestamp with time zone, companions jsonb, emergency jsonb, hold_until timestamp with time zone, dp_reference text, dp_sent_at timestamp with time zone, expired_at timestamp with time zone, booker jsonb, extras jsonb, extras_total integer)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -1540,7 +1585,7 @@ CREATE FUNCTION public.organizer_bookings() RETURNS TABLE(ref text, trip_id text
          p.name, p.phone, b.status, b.created_at,
          case when b.date >= public.ph_today() - 30 then b.companions else '[]'::jsonb end,
          case when b.date >= public.ph_today() - 30 then b.emergency end,
-         b.hold_until, b.dp_reference, b.dp_sent_at, b.expired_at, b.booker
+         b.hold_until, b.dp_reference, b.dp_sent_at, b.expired_at, b.booker, b.extras, b.extras_total
   from public.bookings b
   join public.trips t on t.id = b.trip_id and t.organizer_id = auth.uid()
   join public.profiles p on p.id = b.user_id
@@ -1612,6 +1657,34 @@ end $_$;
 CREATE FUNCTION public.ph_today() RETURNS date
     LANGUAGE sql STABLE
     AS $$ select (now() at time zone 'Asia/Manila')::date $$;
+
+
+--
+-- Name: price_extras(jsonb, jsonb, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.price_extras(p_offered jsonb, p_picked jsonb, p_size integer) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'public'
+    AS $_$
+declare x jsonb; o jsonb; n int; picked jsonb := '[]'::jsonb;
+begin
+  if p_picked is null or p_picked = 'null'::jsonb then return picked; end if;
+  if jsonb_typeof(p_picked) <> 'array' or jsonb_array_length(p_picked) > 6 then raise exception 'Reload the page and choose your extras again.'; end if;
+  for x in select * from jsonb_array_elements(p_picked) loop
+    n := case when x ->> 'qty' ~ '^[0-9]{1,2}$' then (x ->> 'qty')::int end;
+    if n is null or n > p_size then raise exception 'You can add each extra once per joiner at most.'; end if;
+    continue when n = 0;
+    select e into o from jsonb_array_elements(case when jsonb_typeof(p_offered) = 'array' then p_offered else '[]'::jsonb end) e
+     where e ->> 'name' = x ->> 'name' and e ->> 'price' ~ '^[1-9][0-9]{0,4}$' limit 1;
+    if o is null or x ->> 'price' is distinct from o ->> 'price'
+       or exists (select 1 from jsonb_array_elements(picked) had where had ->> 'name' = o ->> 'name') then
+      raise exception 'The organizer changed this trip''s extras. Reload the page and choose them again.';
+    end if;
+    picked := picked || jsonb_build_object('name', left(o ->> 'name', 60), 'price', (o ->> 'price')::int, 'qty', n);
+  end loop;
+  return picked;
+end $_$;
 
 
 --
@@ -2078,6 +2151,21 @@ CREATE FUNCTION public.trip_is_public(p_trip text) RETURNS boolean
     SET search_path TO 'public'
     AS $$
   select exists (select 1 from public.trips where id = p_trip and published and status = 'published');
+$$;
+
+
+--
+-- Name: trip_mountains(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.trip_mountains(p_details jsonb) RETURNS SETOF text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select p_details ->> 'title'
+  union all
+  select p ->> 'title' from jsonb_array_elements(case when jsonb_typeof(p_details -> 'peaks') = 'array' then p_details -> 'peaks' else '[]'::jsonb end) p
+   where coalesce(p ->> 'title', '') <> '';
 $$;
 
 
@@ -2941,6 +3029,13 @@ CREATE TRIGGER cancel_date_bookings AFTER UPDATE OF status ON public.departures 
 
 
 --
+-- Name: bookings fit_booking_extras; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER fit_booking_extras BEFORE UPDATE OF size ON public.bookings FOR EACH ROW WHEN ((new.size < old.size)) EXECUTE FUNCTION public.fit_booking_extras();
+
+
+--
 -- Name: bookings guard_booking_trip; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3671,11 +3766,11 @@ GRANT SELECT ON TABLE public.bookings TO authenticated;
 
 
 --
--- Name: FUNCTION book_trip(p_trip text, p_date date, p_size integer, p_pickup text, p_pickup_time text, p_wallet text, p_wallet_number text, p_names text, p_listed boolean, p_companions jsonb, p_emergency jsonb, p_booker jsonb, p_request uuid); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION book_trip(p_trip text, p_date date, p_size integer, p_pickup text, p_pickup_time text, p_wallet text, p_wallet_number text, p_names text, p_listed boolean, p_companions jsonb, p_emergency jsonb, p_booker jsonb, p_request uuid, p_extras jsonb); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.book_trip(p_trip text, p_date date, p_size integer, p_pickup text, p_pickup_time text, p_wallet text, p_wallet_number text, p_names text, p_listed boolean, p_companions jsonb, p_emergency jsonb, p_booker jsonb, p_request uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.book_trip(p_trip text, p_date date, p_size integer, p_pickup text, p_pickup_time text, p_wallet text, p_wallet_number text, p_names text, p_listed boolean, p_companions jsonb, p_emergency jsonb, p_booker jsonb, p_request uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.book_trip(p_trip text, p_date date, p_size integer, p_pickup text, p_pickup_time text, p_wallet text, p_wallet_number text, p_names text, p_listed boolean, p_companions jsonb, p_emergency jsonb, p_booker jsonb, p_request uuid, p_extras jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.book_trip(p_trip text, p_date date, p_size integer, p_pickup text, p_pickup_time text, p_wallet text, p_wallet_number text, p_names text, p_listed boolean, p_companions jsonb, p_emergency jsonb, p_booker jsonb, p_request uuid, p_extras jsonb) TO authenticated;
 
 
 --
@@ -3769,6 +3864,13 @@ REVOKE ALL ON FUNCTION public.closure_covers(p_closed text, p_title text) FROM P
 
 
 --
+-- Name: FUNCTION closure_covers_trip(p_closed text, p_details jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.closure_covers_trip(p_closed text, p_details jsonb) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION closure_on(p_trip text, p_date date); Type: ACL; Schema: public; Owner: -
 --
 
@@ -3820,6 +3922,20 @@ GRANT ALL ON FUNCTION public.edit_outside_booking(p_id uuid, p_revision integer,
 
 REVOKE ALL ON FUNCTION public.expire_holds() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.expire_holds() TO authenticated;
+
+
+--
+-- Name: FUNCTION extras_sum(p_extras jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.extras_sum(p_extras jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION fit_booking_extras(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.fit_booking_extras() FROM PUBLIC;
 
 
 --
@@ -4004,6 +4120,13 @@ GRANT ALL ON FUNCTION public.ph_today() TO authenticated;
 
 
 --
+-- Name: FUNCTION price_extras(p_offered jsonb, p_picked jsonb, p_size integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.price_extras(p_offered jsonb, p_picked jsonb, p_size integer) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION protect_profile_status(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -4117,6 +4240,13 @@ GRANT ALL ON FUNCTION public.transition_booking_state(p_ref text, p_to_booking t
 
 GRANT ALL ON FUNCTION public.trip_is_public(p_trip text) TO anon;
 GRANT ALL ON FUNCTION public.trip_is_public(p_trip text) TO authenticated;
+
+
+--
+-- Name: FUNCTION trip_mountains(p_details jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.trip_mountains(p_details jsonb) FROM PUBLIC;
 
 
 --
