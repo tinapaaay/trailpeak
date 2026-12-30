@@ -735,6 +735,85 @@ try {
     const j = await open({ query: J }); is(await list(j.locator(".card .trip-tags").first()), "Beginner-friendly,Sea of clouds", "card");
     await j.goto(`${base}/trip.html${J}#receipt-test`); await settle(j); is(await list(j.locator("#head .trip-tags")), "Beginner-friendly,Sea of clouds", "trip page");
   });
+  // ---- Several mountains and optional extras (TP-045)
+  const TWIN = { fee: 1500, dp: 500, tags: [], score: 4, level: "moderate", title: "Mt. Batulao", place: "Nasugbu, Batangas", peaks: [{ title: "Mt. Talamitam", place: "Nasugbu", masl: 630, score: 3 }, { title: "Mt. Steep", place: "Laurel, Batangas", masl: 900, score: 7, own: true }],
+    extras: [{ name: "Expert side trip", price: 300 }, { name: "Tent", price: 250 }], pickups: [{ place: "Cubao", time: "2:00 AM", area: "Cubao", drop: "" }] };
+  const reserve = async (p, size = 2) => { await p.evaluate(n => sessionStorage.setItem("trailpeak.pending", JSON.stringify({ tripId: "receipt-test", date: "2099-01-01", size: n, pickup: 0 })), size); await p.goto(`${base}/reserve.html${J}`); await settle(p); };
+  await step("Several mountains: found by any name, under the hardest difficulty, and extras don't count", async () => {
+    const p = await open({ query: J, width: 375, answer: tagged({ "receipt-test": TWIN, easy1: { title: "easy1", level: "easy", score: 2, extras: [{ name: "Expert 9/9 climb", price: 500 }] } }) });
+    has(await titles(p), /Mt\. Batulao \+ Mt\. Talamitam \+ Mt\. Steep/, "card title");
+    await p.locator('[data-level="hard"]').first().click(); is(await titles(p), "Mt. Batulao + Mt. Talamitam + Mt. Steep", "hard");
+    await p.locator('[data-level="expert"]').first().click(); is(await titles(p), "", "expert: an extra isn't a difficulty");
+    await p.locator('[data-level="all"]').first().click(); await p.locator("#where").fill("talamitam"); await p.locator("#search").evaluate(f => f.requestSubmit());
+    is(await titles(p), "Mt. Batulao + Mt. Talamitam + Mt. Steep", "search by the second mountain");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll");
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    is(await p.locator("#peaks li").count(), 3, "mountains"); has(await p.locator("#stats").innerText(), /highest peak\s+900 MASL\s+Mt\. Steep[\s\S]*7\/9/i, "facts");
+    has(await p.locator("#extras-box").innerText(), /Expert side trip\s+₱300 per joiner[\s\S]*Tent[\s\S]*meetup day/, "extras");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll on the trip page");
+  });
+  await step("An ordinary trip shows no mountain list, no extras, and books without them", async () => {
+    let sent; const p = await open({ query: J, answer: q => q.name === "book_trip" ? (sent = q.args, { data: { ref: "TP-LOCAL" }, error: null }) : undefined });
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    is(await p.locator("#peaks-sec").isVisible(), false, "mountains"); is(await p.locator("#extras-box").isVisible(), false, "extras");
+    await reserve(p, 1); is(await p.locator("#extras-box").isVisible(), false, "extras on Reserve");
+    await p.evaluate(() => TP.book({ tripId: "receipt-test", date: "2099-01-01", size: 1, extras: [] }));
+    is("p_extras" in sent, false, "extras sent");
+  });
+  await step("Reserve: extras add up before confirming, follow the joiners, survive a reload, and are sent with the price shown", async () => {
+    let sent; const p = await open({ query: J, width: 375, answer: q => q.name === "book_trip" ? (sent = q.args, no) : tagged({ "receipt-test": TWIN })(q) });
+    await reserve(p); const lines = () => p.locator("#sum-lines").innerText();
+    has(await lines(), /After full DP received\s+₱2,000[\s\S]*₱1,000/, "before"); is(/Total with extras/.test(await lines()), false, "total without extras");
+    await p.getByLabel("Expert side trip").selectOption("2"); await p.getByLabel("Tent").selectOption("1");
+    has(await lines(), /Expert side trip\s+₱300 × 2\s+Tent\s+₱250 × 1\s+Total with extras\s+₱3,850\s+After full DP received\s+₱2,850\s+DP due directly\s+₱1,000/, "with extras");
+    has(await p.locator("#live").textContent(), /₱3,850/, "announced");
+    await p.reload(); await settle(p); has(await lines(), /₱3,850/, "after a reload");
+    await p.locator("[data-remove-joiner]").first().click();
+    is(await p.getByLabel("Expert side trip").inputValue(), "1", "extras follow the joiners"); has(await lines(), /Total with extras\s+₱2,050/, "one joiner");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll");
+    await p.evaluate(() => { const r = window.readJoinerFields; window.readJoinerFields = () => ({ companions: [], emergency: { name: "Mom", phone: "+63 917 000 0000" }, booker: { age: "adult" } }); });
+    await p.locator("#agree").check(); await p.locator("#pay-btn").click(); await p.getByText("The server said no.").waitFor();
+    is(JSON.stringify(sent.p_extras), JSON.stringify([{ name: "Expert side trip", price: 300, qty: 1 }, { name: "Tent", price: 250, qty: 1 }]), "sent");
+  });
+  await step("A database without extras yet refuses them plainly, instead of dropping them", async () => {
+    const calls = []; const p = await open({ query: J, answer: q => q.name === "book_trip" ? (calls.push(q.args), { data: null, error: { code: "PGRST202", message: "Could not find the function" } }) : undefined });
+    const err = await p.evaluate(() => TP.book({ tripId: "receipt-test", date: "2099-01-01", size: 1, extras: [{ name: "Tent", price: 250, qty: 1 }] }).then(() => "", e => e.message));
+    is(calls.length, 1, "calls"); is(!!err, true, "error");
+  });
+  await step("My trips and the dashboard: extras are in the balance to bring and the amount to collect", async () => {
+    const X = { extras: [{ name: "Tent", price: 250, qty: 2 }], extras_total: 500 };
+    const local = { ref: "TP-LOCAL", trip_id: "receipt-test", date: "2099-01-01", size: 2, pickup: "Cubao", pickup_time: "2 AM", dp: 1000, balance: 1998, wallet: "GCash", status: "confirmed", companions: [], emergency: null, hold_until: null, dp_sent_at: null, booker: { age: "adult" }, ...X };
+    const j = await open({ query: J, answer: q => q.table === "bookings" && !q.update ? { data: [local], error: null } : undefined });
+    await j.goto(`${base}/mytrips.html${J}`); await settle(j);
+    has(await j.locator(".booking").first().innerText(), /Extras\s+Tent × 2 · ₱500[\s\S]*Bring for balance\s+₱3,498/i, "my trips");
+    const d = await open({ answer: q => q.name === "organizer_bookings" ? { data: [{ ...local, joiner_name: "Ana", joiner_phone: "" }], error: null } : undefined });
+    await d.goto(`${base}/dashboard.html`); await settle(d);
+    has(await d.locator("#joiners-sub").innerText(), /extras: Tent × 2/, "to prepare"); has(await d.locator(".joiners tbody tr").first().innerText(), /Extras: Tent × 2[\s\S]*₱3,498/, "row");
+  });
+  await step("Organizer: adds a listed and a typed mountain and an extra, fixes mistakes, saves, and edits them again", async () => {
+    let sent; const p = await open({ width: 375, answer: q => { if (q.table === "trips" && q.update) { sent = q.update.details; return { data: null, error: null }; } } });
+    await p.goto(`${base}/organize.html?edit=receipt-test`); await settle(p);
+    await p.locator("#contact").fill("0917 123 4567"); await p.locator("#excl button", { hasText: "Meals" }).click(); await p.evaluate(() => { lists.who.on = ["Couples"]; });
+    const save = () => p.locator('button[form="form"]').click();
+    await p.locator("#add-peak").click(); is(await p.evaluate(() => document.activeElement.getAttribute("aria-label")), "Mountain, extra 1", "focus");
+    await save(); has(await p.locator("#f-mountain-e").innerText(), /Choose each added mountain/, "empty row");
+    await p.getByLabel("Mountain, extra 1").selectOption({ label: "Mt. Batulao" });
+    await p.locator("#add-peak").click(); await p.getByLabel("Mountain, extra 2").selectOption("other");
+    await save(); has(await p.locator("#f-mountain-e").innerText(), /Fill in the name, town/, "typed mountain");
+    await p.getByLabel("Name of mountain 2").fill("mt. batulao"); await p.getByLabel("Town and province of mountain 2").fill("Laurel, Batangas"); await p.getByLabel("Height in MASL of mountain 2").fill("900"); await p.getByLabel("Difficulty of mountain 2").selectOption("7");
+    await save(); has(await p.locator("#f-mountain-e").innerText(), /on this trip twice/, "same mountain");
+    await p.getByLabel("Name of mountain 2").fill("Mt. Steep"); has(await p.locator("#preview").innerText(), /Mt\. Batulao \+ Mt\. Steep[\s\S]*7\/9/, "preview");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll");
+    await p.locator("#add-extra").click(); await p.getByLabel("Name of extra 1").fill("Tent"); await save(); has(await p.locator("#f-incl-e").innerText(), /whole-peso price/, "extra without a price");
+    await p.getByLabel("Price per joiner of extra 1").fill("250"); await save(); await p.getByText("Changes saved").waitFor();
+    is(sent.title, "Local receipt test hike", "main mountain kept"); is(sent.score, 4, "main difficulty kept"); is(sent.level, "moderate", "main level kept");
+    is(sent.peaks.map(x => x.title + x.score).join(), "Mt. Batulao4,Mt. Steep7", "mountains"); is(JSON.stringify(sent.extras), '[{"name":"Tent","price":250}]', "extras");
+    const e = await open({ answer: q => q.table === "trips" && !q.update ? { data: [{ id: "receipt-test", organizer_id: "10000000-0000-0000-0000-000000000001", org_name: "Local Trail Test", status: "published", details: sent }], error: null } : undefined });
+    await e.goto(`${base}/organize.html?edit=receipt-test`); await settle(e);
+    is(await e.locator("#o-name").inputValue(), "Local receipt test hike", "main name"); is(await e.locator("#o-score").inputValue(), "4", "main score");
+    is(await e.getByLabel("Name of mountain 2").inputValue(), "Mt. Steep", "typed mountain back"); is(await e.getByLabel("Price per joiner of extra 1").inputValue(), "250", "extra back");
+    await e.getByLabel("Remove extra 1").click(); is(await e.evaluate(() => document.activeElement.id), "add-extra", "focus after removing the last one");
+  });
   const older = await open({ query: J, answer: q => q.name === "closed_departures" ? { data: null, error: { message: "Could not find the function" } } : undefined });
   await step("A database without closures yet: pages still load and dates are bookable", async () => {
     await older.goto(`${base}/trip.html${J}#receipt-test`); await settle(older);

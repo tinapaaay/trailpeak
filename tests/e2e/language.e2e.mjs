@@ -78,6 +78,20 @@ try {
       const left = await leftovers(page);
       check(`${url.split(".")[0]}: no English left`, !left.length, left);
     }
+    // A trip with several mountains and optional extras (TP-045): names stay as the organizer wrote them.
+    const more = { title: "Mt. Batulao", peaks: [{ title: "Mt. Lantik", place: "Nasugbu, Batangas", masl: 900, score: 5, own: true }], extras: [{ name: "Tent", price: 250 }] };
+    await page.route("**/test-api", async r => {
+      const q = JSON.parse(r.request().postData() || "{}"), res = await r.fetch(), body = await res.json();
+      if (q.table === "trips" && !q.update) body.data = body.data.map(t => ({ ...t, details: { ...t.details, ...more } }));
+      await r.fulfill({ json: body });
+    });
+    await page.goto(`${base}/index.html${J}`); await page.waitForTimeout(1200);
+    await page.goto(`${base}/trip.html${J}#receipt-test`); await page.waitForTimeout(800);
+    check("several mountains and extras: no English left", await page.locator("#peaks-sec").isVisible() && await page.locator("#extras-box").isVisible() && !(await leftovers(page)).length, await leftovers(page));
+    await pending(page); await page.goto(`${base}/reserve.html${J}`); await page.waitForTimeout(800); await page.locator("#ex-0").selectOption("2"); await page.waitForTimeout(200);
+    check("choosing extras: no English left", /Kabuuan kasama ang dagdag/.test(await page.locator("#sum-lines").innerText()) && !(await leftovers(page)).length, await leftovers(page));
+    await page.unroute("**/test-api"); await page.goto(`${base}/index.html${J}`); await page.waitForTimeout(1200);
+    await page.goto(`${base}/privacy.html${J}`); await page.waitForTimeout(500);
     check("the policy says the English version decides", await page.locator("[data-lang-note]").isVisible());
 
     // Errors, and what someone typed.

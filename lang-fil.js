@@ -694,6 +694,24 @@ TpLang.load({
   "Enter your 10-digit mobile number that starts with 9.": "Ilagay ang 10-digit na mobile number mo na nagsisimula sa 9.",
   "Add your emergency contact's name, or clear all three emergency fields.": "Ilagay ang pangalan ng emergency contact mo, o burahin ang tatlong field ng emergency contact.",
 
+  // ---- Several mountains and optional extras
+  "Mountains on this trip": "Mga bundok sa trip na ito",
+  "Everyone climbs them all, so the trip's difficulty is the hardest one's.": "Aakyatin ng lahat ang bawat isa, kaya ang hirap ng trip ay ang sa pinakamahirap na bundok.",
+  "Height and difficulty from the organizer": "Taas at hirap ayon sa organizer",
+  "Highest peak": "Pinakamataas na tuktok",
+  "Optional extras": "Mga opsyonal na dagdag",
+  "Add these when you reserve. You pay the organizer for them on meetup day, on top of the event fee. They don't change this trip's difficulty.": "Idagdag ang mga ito sa pag-reserve mo. Babayaran mo ang organizer para rito sa araw ng meetup, bukod sa event fee. Hindi nito binabago ang hirap ng trip na ito.",
+  "You pay the organizer for these on meetup day, on top of the event fee.": "Babayaran mo ang organizer para rito sa araw ng meetup, bukod sa event fee.",
+  "₱{n} per joiner": "₱{n} bawat joiner",
+  "None": "Wala",
+  "Total with extras": "Kabuuan kasama ang dagdag",
+  "Total for this booking: ₱{n}.": "Kabuuan ng booking na ito: ₱{n}.",
+  "Extras": "Mga dagdag",
+  "Pay ₱{n} for your extras on meetup day": "Magbayad ng ₱{n} para sa mga dagdag mo sa araw ng meetup",
+  "The organizer changed this trip's extras. Reload the page and choose them again.": "Binago ng organizer ang mga dagdag sa trip na ito. I-reload ang page at pumili ulit.",
+  "Reload the page and choose your extras again.": "I-reload ang page at piliin ulit ang mga dagdag mo.",
+  "You can add each extra once per joiner at most.": "Hanggang isang beses bawat joiner lang ang bawat dagdag.",
+
   // ---- Organizer page
   "Loading organizer…": "Naglo-load ng organizer…",
   "Organizer not found": "Hindi nahanap ang organizer",

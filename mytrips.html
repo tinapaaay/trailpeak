@@ -370,6 +370,7 @@ function card(b) {
         <div><dt>Joiners</dt><dd>${b.size}${b.size > 1 && !cancelled ? `<span class="group"> · ${esc(group)}</span>` : ""}</dd></div>
         <div><dt>DP record</dt><dd>${b.paymentsReady ? `${peso(b.receivedDp)} / ${peso(b.expectedDp)} · ${DP_STATES[pay]}` : "Unavailable: refresh after the database update"}</dd></div>
         ${b.status === "cancelled" && refundText(b.refundStatus) ? `<div><dt>DP refund</dt><dd>${refundText(b.refundStatus)}</dd></div>` : ""}
+        ${b.extras.length ? `<div><dt>Extras</dt><dd>${esc(b.extras.map(x => `${x.name} × ${x.qty}`).join(", "))} · ${peso(b.extrasTotal)}</dd></div>` : ""}
         ${cancelled || isPast ? "" : `<div><dt>Bring for balance</dt><dd>${b.balance === null ? "Unavailable" : peso(b.balance)}</dd></div>`}
       </dl>
       ${b.paymentsReady && (b.receipt?.amount || pay === "pending") ? `<p class="note">${b.receipt?.amount ? `Recorded by the organizer · ${esc(b.receipt.method)}${b.receipt.reference ? ` · ref ${esc(b.receipt.reference)}` : ""} · received ${new Date(b.receipt.received_at).toLocaleString("en-PH", {timeZone:"Asia/Manila"})} PHT.` : `Pay the ${peso(b.expectedDp)} DP directly to ${esc(T.org)} and ask them to record receipt.`} TrailPeak does not verify wallet transfers or send payouts.</p>` : ""}
