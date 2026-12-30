@@ -28,6 +28,8 @@ One short file per technical decision: the context, the options, why one won, an
 
 Planned: map provider (parked).
 
+Proposed, waiting for a decision: [023](023-trip-requests.md), rules for trip requests and private hikes.
+
 **When to write one:** a PR that chooses between real options, changes the database structure in a lasting way, picks a provider, or sets a rule other code must follow. Not for ordinary features, copy, design tweaks or bug fixes.
 
 Template: Status · Date · Deciders → Context → Decision → Options considered (complexity, cost, scale, familiarity; pros, cons) → Trade-off analysis → Consequences → Action items.
