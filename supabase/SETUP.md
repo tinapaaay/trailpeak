@@ -128,6 +128,8 @@ Database updates never reset a value you changed.
 
 **The updates cleanup.** Migration `0002` adds a second pg_cron job, `trailpeak-clear-joiner-updates`, that runs once a day (2:17 AM in Manila) and deletes joiner updates that are read and over a year old. To check it: `select jobname, schedule from cron.job;` should list both jobs.
 
+**The slot alerts.** Migration `0005` adds a third pg_cron job, `trailpeak-slot-alerts`, that runs every 5 minutes and tells joiners who asked when enough slots open on a full date.
+
 ## What's real and what's still simulated
 
 | Real now | Still simulated |

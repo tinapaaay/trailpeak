@@ -2005,6 +2005,81 @@ end $$;
 
 
 --
+-- Name: send_slot_alerts(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.send_slot_alerts() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare a record; n int := 0;
+begin
+  delete from public.slot_alerts where date < public.ph_today();
+  for a in
+    select s.*, public.slots_left(s.trip_id, s.date) as free, (select string_agg(m, ' + ') from public.trip_mountains(t.details) m) as title
+      from public.slot_alerts s
+      join public.trips t on t.id = s.trip_id and t.published and t.status = 'published'
+      join public.departures d on d.trip_id = s.trip_id and d.date = s.date and d.status = 'open'
+     where s.sent_at is null and public.slots_left(s.trip_id, s.date) >= s.size
+       and not exists (select 1 from public.closure_on(s.trip_id, s.date))
+     order by s.created_at for update of s skip locked
+  loop
+    insert into public.joiner_activity (user_id, trip_id, date, kind, summary)
+    values (a.user_id, a.trip_id, a.date, 'slots_open',
+            'Slots opened on ' || coalesce(a.title, a.trip_id) || ', ' || to_char(a.date, 'Dy, Mon FMDD') || ': ' || a.free || ' left, and you asked for ' || a.size
+            || '. This alert doesn''t hold them, so reserve soon.');
+    update public.slot_alerts set sent_at = now() where user_id = a.user_id and trip_id = a.trip_id and date = a.date;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+
+--
+-- Name: slot_alerts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.slot_alerts (
+    user_id uuid NOT NULL,
+    trip_id text NOT NULL,
+    date date NOT NULL,
+    size integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    sent_at timestamp with time zone,
+    CONSTRAINT slot_alerts_size_check CHECK (((size >= 1) AND (size <= 20)))
+);
+
+
+--
+-- Name: set_slot_alert(text, date, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_slot_alert(p_trip text, p_date date, p_size integer) RETURNS public.slot_alerts
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare me uuid := auth.uid(); d public.departures; a public.slot_alerts;
+begin
+  if me is null then raise exception 'Sign in to get an alert.'; end if;
+  select x.* into d from public.departures x join public.trips t on t.id = x.trip_id
+   where x.trip_id = p_trip and x.date = p_date and t.published and t.status = 'published' and t.organizer_id is not null;
+  if not found or d.status <> 'open' or p_date < public.ph_today() then raise exception 'This date isn''t taking bookings, so there''s nothing to wait for.'; end if;
+  if p_size is null or p_size < 1 or p_size > least(d.capacity, 20) then raise exception 'Choose a group size this date can fit.'; end if;
+  if public.slots_left(p_trip, p_date) >= p_size and not exists (select 1 from public.closure_on(p_trip, p_date)) then
+    raise exception 'There are enough slots now. Reload the page to reserve them.';
+  end if;
+  if (select count(*) from public.slot_alerts where user_id = me and sent_at is null and date >= public.ph_today()
+        and (trip_id, date) <> (p_trip, p_date)) >= 20 then
+    raise exception 'You already have 20 alerts. Stop one in My trips first.';
+  end if;
+  insert into public.slot_alerts (user_id, trip_id, date, size) values (me, p_trip, p_date, p_size)
+  on conflict (user_id, trip_id, date) do update set size = excluded.size, created_at = now(), sent_at = null
+  returning * into a;
+  return a;
+end $$;
+
+
+--
 -- Name: slots_left(text, date); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2048,6 +2123,18 @@ CREATE FUNCTION public.state_actor(b public.bookings) RETURNS text
          when auth.uid() = b.user_id then 'joiner'
          when exists (select 1 from public.trips t where t.id = b.trip_id and t.organizer_id = auth.uid()) then 'organizer'
          else 'system' end);
+$$;
+
+
+--
+-- Name: stop_slot_alert(text, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.stop_slot_alert(p_trip text, p_date date) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  delete from public.slot_alerts where user_id = auth.uid() and trip_id = p_trip and date = p_date;
 $$;
 
 
@@ -2389,7 +2476,7 @@ CREATE TABLE public.joiner_activity (
     summary text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     read_at timestamp with time zone,
-    CONSTRAINT joiner_activity_kind_check CHECK ((kind = ANY (ARRAY['dp_recorded'::text, 'expired'::text, 'rebooked'::text, 'released'::text, 'details_overdue'::text, 'cancelled'::text, 'moved'::text, 'date_cancelled'::text])))
+    CONSTRAINT joiner_activity_kind_check CHECK ((kind = ANY (ARRAY['dp_recorded'::text, 'expired'::text, 'rebooked'::text, 'released'::text, 'details_overdue'::text, 'cancelled'::text, 'moved'::text, 'date_cancelled'::text, 'slots_open'::text])))
 );
 
 
@@ -2937,6 +3024,14 @@ ALTER TABLE ONLY public.schema_migrations
 
 
 --
+-- Name: slot_alerts slot_alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.slot_alerts
+    ADD CONSTRAINT slot_alerts_pkey PRIMARY KEY (user_id, trip_id, date);
+
+
+--
 -- Name: trips trips_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3005,6 +3100,13 @@ CREATE INDEX pilot_events_by_visitor ON public.pilot_events USING btree (visitor
 --
 
 CREATE UNIQUE INDEX pilot_events_one_view_a_day ON public.pilot_events USING btree (visitor, trip_id, kind, (((created_at AT TIME ZONE 'Asia/Manila'::text))::date)) WHERE (kind = 'trip_view'::text);
+
+
+--
+-- Name: slot_alerts_waiting; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX slot_alerts_waiting ON public.slot_alerts USING btree (trip_id, date) WHERE (sent_at IS NULL);
 
 
 --
@@ -3343,6 +3445,22 @@ ALTER TABLE ONLY public.reviews
 
 
 --
+-- Name: slot_alerts slot_alerts_trip_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.slot_alerts
+    ADD CONSTRAINT slot_alerts_trip_id_fkey FOREIGN KEY (trip_id) REFERENCES public.trips(id) ON DELETE CASCADE;
+
+
+--
+-- Name: slot_alerts slot_alerts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.slot_alerts
+    ADD CONSTRAINT slot_alerts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
 -- Name: trips trips_organizer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3420,6 +3538,13 @@ CREATE POLICY "Create own profile" ON public.profiles FOR INSERT WITH CHECK ((au
 CREATE POLICY "Joiners read their bookings, organizers read bookings on their " ON public.bookings FOR SELECT USING (((user_id = auth.uid()) OR (EXISTS ( SELECT 1
    FROM public.trips t
   WHERE ((t.id = bookings.trip_id) AND (t.organizer_id = auth.uid()))))));
+
+
+--
+-- Name: slot_alerts Joiners read their own slot alerts; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Joiners read their own slot alerts" ON public.slot_alerts FOR SELECT USING ((user_id = auth.uid()));
 
 
 --
@@ -3617,6 +3742,12 @@ ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: slot_alerts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.slot_alerts ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: trips; Type: ROW SECURITY; Schema: public; Owner: -
@@ -4204,6 +4335,28 @@ GRANT ALL ON FUNCTION public.send_dp_reference(p_ref text, p_reference text) TO 
 
 
 --
+-- Name: FUNCTION send_slot_alerts(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.send_slot_alerts() FROM PUBLIC;
+
+
+--
+-- Name: TABLE slot_alerts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.slot_alerts TO authenticated;
+
+
+--
+-- Name: FUNCTION set_slot_alert(p_trip text, p_date date, p_size integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.set_slot_alert(p_trip text, p_date date, p_size integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.set_slot_alert(p_trip text, p_date date, p_size integer) TO authenticated;
+
+
+--
 -- Name: FUNCTION slots_left(p_trip text, p_date date); Type: ACL; Schema: public; Owner: -
 --
 
@@ -4223,6 +4376,14 @@ REVOKE ALL ON FUNCTION public.snapshot_outside_price() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION public.state_actor(b public.bookings) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION stop_slot_alert(p_trip text, p_date date); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.stop_slot_alert(p_trip text, p_date date) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.stop_slot_alert(p_trip text, p_date date) TO authenticated;
 
 
 --
