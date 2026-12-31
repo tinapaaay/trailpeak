@@ -1205,7 +1205,12 @@ CREATE FUNCTION public.is_organizer() RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select exists (select 1 from public.profiles where id = auth.uid() and role = 'organizer');
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid()
+      and role = 'organizer'
+      and organizer_status = 'approved'
+  );
 $$;
 
 
@@ -4116,7 +4121,9 @@ GRANT ALL ON FUNCTION public.has_booking_on(p_trip text) TO authenticated;
 -- Name: FUNCTION is_organizer(); Type: ACL; Schema: public; Owner: -
 --
 
+REVOKE ALL ON FUNCTION public.is_organizer() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.is_organizer() TO authenticated;
+GRANT ALL ON FUNCTION public.is_organizer() TO anon;
 
 
 --

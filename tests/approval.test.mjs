@@ -82,6 +82,28 @@ r = await as(J, `update public.profiles set organizer_status='approved', role='o
 check("A joiner still can't approve themselves directly", !r.ok, r);
 r = await publish(J, "j-trip");
 check("...or publish", !r.ok, r);
+r = await owner(`update public.profiles set role='organizer', organizer_status='pending' where id='${J}'`);
+check("An organizer role without approved status can't publish", r.ok, r);
+r = await publish(J, "pending-trip");
+check("...even when an inconsistent profile has the organizer role", !r.ok, r);
+// A trip and booking made while approved: losing approval stops edits, date changes and DP records.
+await owner(`select approve_organizer('${NEW}', p_approver => 'Christine', p_checklist => '${ALL}')`);
+r = await publish(NEW, "gate-trip"); check("An approved organizer can publish", r.ok, r);
+await owner(`insert into public.departures (trip_id, date, capacity) values ('gate-trip', current_date + 30, 5) on conflict do nothing`);
+const edit = () => as(NEW, `update public.trips set details = details || '{"note":"x"}' where id='gate-trip' returning id`);
+const shut = () => as(NEW, `update public.departures set capacity = 6 where trip_id='gate-trip' returning date`);
+const dp = () => as(NEW, `select * from public.record_dp_receipt(gen_random_uuid(), 'TP-NONE', null, null, 500, 'GCash', now(), null, 'X')`);
+r = await dp(); check("...and gets past the organizer check when recording a DP", !r.ok && !/Only the trip organizer/.test(r.err), r);
+r = await edit(); check("...and edit the trip", r.ok && r.rows.length === 1, r);
+r = await shut(); check("...and change a date", r.ok && r.rows.length === 1, r);
+for (const status of ["pending", "revoked"]) {
+  await owner(`update public.profiles set role='organizer', organizer_status='${status}' where id='${NEW}'`);
+  r = await edit(); check(`With the role but ${status}, they can't edit it`, !r.ok || !r.rows.length, r);
+  r = await shut(); check(`...or change a date (${status})`, !r.ok || !r.rows.length, r);
+  r = await dp(); check(`...or record a DP (${status})`, !r.ok && /Only the trip organizer/.test(r.err), r);
+}
+r = await owner(`update public.profiles set role='joiner', organizer_status='none' where id='${J}'`);
+check("The inconsistent test profile is restored", r.ok, r);
 r = await owner(`select count(*)::int n from pg_proc where proname in ('approve_organizer','revoke_organizer')`);
 check("Only one version of each approval function exists", r.rows[0].n === 2, r);
 
