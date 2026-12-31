@@ -335,9 +335,22 @@ TP.sendCode = async email => {
   // The email's link comes back to this site's sign-in page (it must be in Supabase's Redirect URLs),
   // keeping "?as=organizer" so organizer sign-up continues even if the link opens in a new tab.
   const back = new URL("signin.html" + (/[?&]as=organizer\b/.test(location.search) ? "?as=organizer" : ""), location.href).href;
-  const { error } = await TP.db.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: back } });
-  if (error) throw new Error(error.message);
+  let error;
+  try { ({ error } = await TP.db.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: back } })); }
+  catch { error = { status: 0 }; }
+  if (error) throw new Error(tpSendProblem(error));
 };
+// Why a sign-in email wasn't sent, and what to do next (TP-006). Goes by the status and code Supabase
+// sends, not words in its message: "generate" contains "rate", and a mail server can also have "failed to" send.
+function tpSendProblem({ status, code, message = "" }) {
+  if (!status) return "We couldn't confirm the email was sent. Check your internet connection, then try again.";
+  if (status === 429) return /after \d+ seconds?/.test(message)
+    ? "A link was sent a moment ago. Wait a minute before asking for another."
+    : "Too many emails sent just now. Wait a few minutes, then try again.";
+  if (code === "email_address_invalid" || code === "validation_failed" || /^(Email address ".*" is invalid|Unable to validate email address)/.test(message))
+    return "That email address doesn't look right. Check it for typos, then try again.";
+  return "We couldn't send the sign-in email. Check the address, then try again in a few minutes.";
+}
 // Which sign-in methods are turned on in Supabase (Authentication → Sign In / Providers).
 TP.providers = async () => {
   try {

@@ -270,8 +270,7 @@ $("step-email").addEventListener("submit", e => {
     $("sent-lead").textContent = `We sent a sign-in link to ${contact}. Open it on this device to finish. It can take a minute; check spam too.`;
     show("step-sent"); startResendTimer();
   }).catch(err => {
-    $("email-err").querySelector("span").textContent = /rate|limit|seconds/i.test(err.message)
-      ? "Too many codes sent just now. Wait a minute, then try again." : err.message;
+    $("email-err").querySelector("span").textContent = err.message;
     fieldError($("email"), "email-err", true);
   }).finally(() => { btn.disabled = false; });
 });
@@ -327,7 +326,7 @@ function resendLink() {
     $("sent-lead").textContent = `We sent a new sign-in link to ${contact}. Use the newest email; older links stop working.`;
     startResendTimer();
   }).catch(e => {
-    err.querySelector("span").textContent = /rate|limit|seconds/i.test(e.message) ? "Too many emails sent just now. Wait a few minutes, then try again." : e.message;
+    err.querySelector("span").textContent = e.message;
     err.hidden = false; btn.disabled = false;
   });
 }
