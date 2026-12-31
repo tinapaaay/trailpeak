@@ -551,6 +551,20 @@ TP.markJoinerActivityRead = async (ids = null) => {
     if (error) throw tpErr(error);
   } finally { TP.updatesGen++; TP.updatesSaving--; }
 };
+// Slot alerts (TP-047): "tell me if slots open on this full date". Sent once, as an update in My trips.
+TP.slotAlerts = async () => {
+  const { data, error } = await TP.db.from("slot_alerts").select("trip_id, date, size").is("sent_at", null).order("date");
+  if (error) throw tpErr(error);
+  return (data || []).filter(a => !isPastDate(a.date)).map(a => ({ tripId: a.trip_id, date: a.date, size: a.size }));
+};
+TP.setSlotAlert = async (tripId, date, size) => {
+  const { error } = await TP.db.rpc("set_slot_alert", { p_trip: tripId, p_date: date, p_size: size });
+  if (error) throw tpErr(error);
+};
+TP.stopSlotAlert = async (tripId, date) => {
+  const { error } = await TP.db.rpc("stop_slot_alert", { p_trip: tripId, p_date: date });
+  if (error) throw tpErr(error);
+};
 // Keep the unread count right while a page stays open (TP-070): at most one small request per
 // `minAge` ms, only for a signed-in visitor. My trips also adds the new updates to its list (TP.onUpdates).
 TP.refreshUpdates = async (minAge = 60000) => {
