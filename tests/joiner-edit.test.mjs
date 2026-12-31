@@ -316,6 +316,8 @@ const check = (name, cond, detail) => {
     ["done-h", makeStaticEl("done-h")],
     ["ref", makeStaticEl("ref")],
     ["next", makeStaticEl("next")],
+    ["extras", makeStaticEl("extras")],
+    ["extras-box", makeStaticEl("extras-box")],
   ]);
   staticEls.get("missing").hidden = true;
   staticEls.get("err").hidden = true;
@@ -345,7 +347,7 @@ const check = (name, cond, detail) => {
     getUser: () => ({ id: "u1", name: "Ana Reyes", phone: "+63 917 000 1111" }),
     getPending: () => currentPending,
     setPending: v => { currentPending = v; },
-    tripById: () => ({ id: "t1", title: "Mt. Ulap", place: "Benguet", org: "North Trails", photo: "p.jpg", fee: 1500, dp: 500, pickups: [{ place: "Cubao", time: "10 PM" }], departures: { [farDate]: 10 }, dateStatus: {} }),
+    tripById: () => ({ id: "t1", title: "Mt. Ulap", extras: [], place: "Benguet", org: "North Trails", photo: "p.jpg", fee: 1500, dp: 500, pickups: [{ place: "Cubao", time: "10 PM" }], departures: { [farDate]: 10 }, dateStatus: {} }),
     isPastDate: () => false,
     todayIso: () => dayOffsetIso(0),
     slotsLeft: () => currentLeft,

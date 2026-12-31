@@ -424,7 +424,7 @@ async function start() {
   });
   else mine.forEach(t => Object.keys(t.departures).forEach(date => {
     const bookings = real.filter(b => b.trip_id === t.id && b.date === date).map(b => ({
-      bookingRef: b.ref, expectedDp: b.dp, totalFee: b.dp + b.balance, name: b.joiner_name || "Joiner", size: b.size, pickup: `${b.pickup} · ${b.pickup_time}`,
+      bookingRef: b.ref, expectedDp: b.dp, totalFee: b.dp + b.balance + (b.extras_total || 0), extras: b.extras || [], name: b.joiner_name || "Joiner", size: b.size, pickup: `${b.pickup} · ${b.pickup_time}`,
       status: b.status, holdUntil: b.hold_until, dpReference: b.dp_reference, dpSentAt: b.dp_sent_at, expiredAt: b.expired_at,
       phone: b.joiner_phone || "No number yet", wallet: b.wallet, checked: false,
       companions: b.companions || [], emergency: b.emergency || null, booker: b.booker || { age: "adult" } }))
@@ -612,7 +612,7 @@ async function start() {
     const booked = bookedOf(s), checked = s.bookings.filter(b => b.checked).reduce((a, b) => a + b.size, 0);
     $("joiners-h").textContent = `Joiners · ${nice(s.date)}`;
     const toCome = detailsGone(s.date) ? 0 : s.bookings.reduce((a, b) => a + missingOf(b), 0);
-    $("joiners-sub").textContent = `${s.trip.title} · meetup ${s.trip.meet} · ${booked} joiners · ${checked} checked in${toCome ? ` · ${toCome} ${toCome === 1 ? "name" : "names"} still to come` : ""}`;
+    $("joiners-sub").textContent = `${s.trip.title} · meetup ${s.trip.meet} · ${booked} joiners · ${checked} checked in${toCome ? ` · ${toCome} ${toCome === 1 ? "name" : "names"} still to come` : ""}${extrasOf(s).length ? ` · extras: ${extrasText(extrasOf(s))}` : ""}`;
     if (!s.bookings.length) {
       $("joiners-wrap").innerHTML = `<p class="empty-list">No bookings yet for this date. Copy the Facebook text above and post it in your groups.</p>${expiredList(s)}${cancelledOutsideList(s)}${checksList(s)}`;
       return;
@@ -623,7 +623,7 @@ async function start() {
       <thead><tr><th scope="col">Checked in</th><th scope="col">Name</th><th scope="col" class="num">Joiners</th><th scope="col">Pick-up</th><th scope="col">Mobile</th><th scope="col">Emergency contact</th><th scope="col">DP record</th><th scope="col" class="num">Collect</th></tr></thead>
       <tbody>${s.bookings.map((b, i) => `<tr>
         <td><label class="checkin"><input type="checkbox" data-check="${i}" ${b.checked ? "checked" : ""}><span class="sr">${esc(b.name)} checked in</span></label></td>
-        <td><strong>${esc(b.name)}</strong>${b.source ? ` <span class="tag-source">${SOURCES[b.source]}</span>` : ""}${groupList(b, s.date)}${b.outsideId && statusOf(s) !== "completed" && statusOf(s) !== "cancelled" ? `<div class="out-actions"><button type="button" class="link-btn" data-out-edit="${i}">Edit<span class="sr"> ${esc(b.name)}'s booking</span></button><button type="button" class="link-btn danger" data-out-cancel="${i}">Cancel<span class="sr"> ${esc(b.name)}'s booking</span></button></div>` : ""}${b.bookingRef && overdue[b.bookingRef] ? `<div class="overdue"><span class="tag-overdue">Details overdue</span> <span class="meta">missing ${missingText(overdue[b.bookingRef].missing)}</span><button type="button" class="link-btn danger" data-release="${i}">Release slots<span class="sr"> for ${esc(b.name)}</span></button></div>` : ""}</td><td class="num">${b.size}</td><td>${esc(b.pickup)}</td><td class="data">${esc(b.phone)}</td>
+        <td><strong>${esc(b.name)}</strong>${b.source ? ` <span class="tag-source">${SOURCES[b.source]}</span>` : ""}${groupList(b, s.date)}${extrasLine(b)}${b.outsideId && statusOf(s) !== "completed" && statusOf(s) !== "cancelled" ? `<div class="out-actions"><button type="button" class="link-btn" data-out-edit="${i}">Edit<span class="sr"> ${esc(b.name)}'s booking</span></button><button type="button" class="link-btn danger" data-out-cancel="${i}">Cancel<span class="sr"> ${esc(b.name)}'s booking</span></button></div>` : ""}${b.bookingRef && overdue[b.bookingRef] ? `<div class="overdue"><span class="tag-overdue">Details overdue</span> <span class="meta">missing ${missingText(overdue[b.bookingRef].missing)}</span><button type="button" class="link-btn danger" data-release="${i}">Release slots<span class="sr"> for ${esc(b.name)}</span></button></div>` : ""}</td><td class="num">${b.size}</td><td>${esc(b.pickup)}</td><td class="data">${esc(b.phone)}</td>
         <td>${emergencyCell(b, s)}</td>
         <td>${receipts === null ? "Unavailable" : `${pesos(receivedOf(b, s))} / ${pesos(expectedOf(b, s))}<br>${(st => DP_STATES[st] + (st === "sent" ? ` · ref ${esc(b.dpReference || "")}` : st === "held" ? ` · held until ${holdTime(b.holdUntil)}` : ""))(dpState(b, receivedOf(b, s), expectedOf(b, s)))}`}
           ${receipts !== null ? `<br><button type="button" class="link-btn" data-receipt="${i}" aria-controls="receipt-panel">${receiptOf(b) ? "Correct DP / history" : "Record DP"}<span class="sr"> for ${esc(b.name)}</span></button>` : ""}</td>
@@ -635,6 +635,14 @@ async function start() {
   // One line per hiker (TP-017): everyone in a booking after the booker, by name when we have
   // it. Names still to come, outside bookings (only the booker's name is recorded) and dates past
   // the 30-day deletion still get a line each, so the count of lines matches the headcount.
+  // Extras joiners added (TP-045): on each booking, and how many of each to prepare for the date.
+  const extrasText = list => list.map(x => `${x.name} × ${x.qty}`).join(", ");
+  const extrasLine = b => b.extras?.length ? `<p class="meta">Extras: ${esc(extrasText(b.extras))}</p>` : "";
+  function extrasOf(s) {
+    const sum = new Map();   // a Map, not {}: an extra may be called "constructor"
+    s.bookings.forEach(b => (b.extras || []).forEach(x => sum.set(x.name, (sum.get(x.name) || 0) + x.qty)));
+    return [...sum].map(([name, qty]) => ({ name, qty }));
+  }
   const missingOf = b => b.source ? 0 : Math.max(0, b.size - 1 - (b.companions || []).length);
   const detailsGone = date => date < isoAddDays(manilaToday(), -30);
   function restLines(b, date) {
@@ -1036,7 +1044,7 @@ async function start() {
       const trip = mine.find(x => x.id === d.fb);
       const open = keys().filter(k => state[k].trip.id === trip.id && statusOf(state[k]) === "open")
         .map(k => `- ${nice(state[k].date)}: ${state[k].cap - bookedOf(state[k])} slots`).join("\n");
-      const text = `LOOKING FOR JOINERS: ${tripLabel(trip, keys().filter(k => state[k].trip.id === trip.id && statusOf(state[k]) === "open").map(k => state[k].date)).toUpperCase()}\n${trip.place} · ${trip.masl.toLocaleString()} MASL · Difficulty ${trip.score}/9\n\nDates:\n${open || "- No open dates right now"}\n\nEvent fee: ${pesos(trip.fee)} per joiner\nReserve with ${pesos(trip.dp)} DP per joiner via GCash or Maya\n\nReserve here: ${new URL("trip.html?s=share#" + trip.id, location.href).href}\nOrganized by ${me.org}`;
+      const text = `LOOKING FOR JOINERS: ${tripLabel(trip, keys().filter(k => state[k].trip.id === trip.id && statusOf(state[k]) === "open").map(k => state[k].date)).toUpperCase()}\n${trip.place} · ${trip.masl.toLocaleString()} MASL · Difficulty ${trip.score}/9\n\nDates:\n${open || "- No open dates right now"}\n\nEvent fee: ${pesos(trip.fee)} per joiner\nReserve with ${pesos(trip.dp)} DP per joiner via GCash or Maya${trip.extras.length ? `\nOptional extras: ${trip.extras.map(x => `${x.name} ${pesos(x.price)}`).join(", ")}` : ""}\n\nReserve here: ${new URL("trip.html?s=share#" + trip.id, location.href).href}\nOrganized by ${me.org}`;
       await copy(text, t, "Copy Facebook text");
     }
     if (t.id === "copy-list") {
@@ -1047,6 +1055,7 @@ async function start() {
         `${i + 1}. ${b.name}${b.booker?.age === "minor" ? ` (under 18, with ${guardOf(b, b.booker)})` : ""} · ${b.phone} · ${b.pickup} · ${b.size} ${b.size === 1 ? "joiner" : "joiners"}${b.source ? ` · ${SOURCES[b.source]}` : ""} · ${receipts === null ? "DP unavailable" : `DP recorded ${pesos(receivedOf(b,s))} · remaining ${pesos(balanceOf(b,s))}`}`,
         ...(b.companions || []).map(c => `   - ${c.name}${c.age === "minor" ? ` (under 18, with ${guardOf(b, c)})` : ""}${c.phone ? ` · ${c.phone}` : ""}`),
         ...restLines(b, s.date).map(t => `   - (${t})`),
+        ...(b.extras?.length ? [`   Extras: ${extrasText(b.extras)}`] : []),
         ...(b.source ? [] : [gone ? "   Emergency: deleted 30 days after the trip" : b.emergency ? `   Emergency: ${b.emergency.name}${b.emergency.relation ? ` (${b.emergency.relation})` : ""} · ${b.emergency.phone}` : "   Emergency: not added yet"]),
       ].join("\n")).join("\n")
         + "\n\nPrivate: joiners' contacts and emergency details. Share only with the trip's guides and registration, and delete your copy 30 days after the trip.";
@@ -1085,7 +1094,7 @@ async function start() {
     const c = e.target.closest("[data-check]"); if (!c) return;
     state[selected].bookings[Number(c.dataset.check)].checked = c.checked;
     const s = state[selected], checked = s.bookings.filter(b => b.checked).reduce((a, b) => a + b.size, 0);
-    $("joiners-sub").textContent = `${s.trip.title} · meetup ${s.trip.meet} · ${bookedOf(s)} joiners · ${checked} checked in`;
+    $("joiners-sub").textContent = `${s.trip.title} · meetup ${s.trip.meet} · ${bookedOf(s)} joiners · ${checked} checked in${extrasOf(s).length ? ` · extras: ${extrasText(extrasOf(s))}` : ""}`;
   });
   document.addEventListener("submit", async e => {
     if (e.target.id !== "out-form") return;
@@ -1149,7 +1158,7 @@ async function start() {
       try { row = await TP.releaseOverdue(b.bookingRef, reason, whole); }
       catch (err) { rl.saving = false; rl.error = err.message; renderOutsideForm(s); $("out-err")?.focus(); say(err.message); return; }
       const freed = whole ? b.size : b.size - row.size;
-      if (whole) s.bookings.splice(rl.index, 1); else { b.size = row.size; b.expectedDp = row.dp; b.totalFee = row.dp + row.balance; }
+      if (whole) s.bookings.splice(rl.index, 1); else { b.size = row.size; b.expectedDp = row.dp; b.totalFee = row.dp + row.balance + (row.extras_total || 0); b.extras = row.extras || []; }
       delete overdue[b.bookingRef]; s.release = null;
       s.note = `Released ${freed} ${freed === 1 ? "slot" : "slots"} from ${b.name}'s booking. ${s.cap - takenOf(s)} open now.`;
       renderAll(); say(s.note); $("add-out").focus(); return;

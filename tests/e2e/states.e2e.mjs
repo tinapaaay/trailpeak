@@ -735,6 +735,131 @@ try {
     const j = await open({ query: J }); is(await list(j.locator(".card .trip-tags").first()), "Beginner-friendly,Sea of clouds", "card");
     await j.goto(`${base}/trip.html${J}#receipt-test`); await settle(j); is(await list(j.locator("#head .trip-tags")), "Beginner-friendly,Sea of clouds", "trip page");
   });
+  // ---- Several mountains and optional extras (TP-045)
+  const TWIN = { fee: 1500, dp: 500, tags: [], score: 4, level: "moderate", title: "Mt. Batulao", place: "Nasugbu, Batangas", peaks: [{ title: "Mt. Talamitam", place: "Nasugbu", masl: 630, score: 3 }, { title: "Mt. Steep", place: "Laurel, Batangas", masl: 900, score: 7, own: true }],
+    extras: [{ name: "Expert side trip", price: 300 }, { name: "Tent", price: 250 }], pickups: [{ place: "Cubao", time: "2:00 AM", area: "Cubao", drop: "" }] };
+  const reserve = async (p, size = 2) => { await p.evaluate(n => sessionStorage.setItem("trailpeak.pending", JSON.stringify({ tripId: "receipt-test", date: "2099-01-01", size: n, pickup: 0 })), size); await p.goto(`${base}/reserve.html${J}`); await settle(p); };
+  await step("Several mountains: found by any name, under the hardest difficulty, and extras don't count", async () => {
+    const p = await open({ query: J, width: 375, answer: tagged({ "receipt-test": TWIN, easy1: { title: "easy1", level: "easy", score: 2, extras: [{ name: "Expert 9/9 climb", price: 500 }] } }) });
+    has(await titles(p), /Mt\. Batulao \+ Mt\. Talamitam \+ Mt\. Steep/, "card title");
+    await p.locator('[data-level="hard"]').first().click(); is(await titles(p), "Mt. Batulao + Mt. Talamitam + Mt. Steep", "hard");
+    await p.locator('[data-level="expert"]').first().click(); is(await titles(p), "", "expert: an extra isn't a difficulty");
+    await p.locator('[data-level="all"]').first().click(); await p.locator("#where").fill("talamitam"); await p.locator("#search").evaluate(f => f.requestSubmit());
+    is(await titles(p), "Mt. Batulao + Mt. Talamitam + Mt. Steep", "search by the second mountain");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll");
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    is(await p.locator("#peaks li").count(), 3, "mountains"); has(await p.locator("#stats").innerText(), /highest peak\s+900 MASL\s+Mt\. Steep[\s\S]*7\/9/i, "facts");
+    has(await p.locator("#extras-box").innerText(), /Expert side trip\s+₱300 per joiner[\s\S]*Tent[\s\S]*meetup day/, "extras");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll on the trip page");
+  });
+  await step("An ordinary trip shows no mountain list, no extras, and books without them", async () => {
+    let sent; const p = await open({ query: J, answer: q => q.name === "book_trip" ? (sent = q.args, { data: { ref: "TP-LOCAL" }, error: null }) : undefined });
+    await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    is(await p.locator("#peaks-sec").isVisible(), false, "mountains"); is(await p.locator("#extras-box").isVisible(), false, "extras");
+    await reserve(p, 1); is(await p.locator("#extras-box").isVisible(), false, "extras on Reserve");
+    await p.evaluate(() => TP.book({ tripId: "receipt-test", date: "2099-01-01", size: 1, extras: [] }));
+    is("p_extras" in sent, false, "extras sent");
+  });
+  await step("Reserve: extras add up before confirming, follow the joiners, survive a reload, and are sent with the price shown", async () => {
+    let sent; const p = await open({ query: J, width: 375, answer: q => q.name === "book_trip" ? (sent = q.args, no) : tagged({ "receipt-test": TWIN })(q) });
+    await reserve(p); const lines = () => p.locator("#sum-lines").innerText();
+    has(await lines(), /After full DP received\s+₱2,000[\s\S]*₱1,000/, "before"); is(/Total with extras/.test(await lines()), false, "total without extras");
+    await p.getByLabel("Expert side trip").selectOption("2"); await p.getByLabel("Tent").selectOption("1");
+    has(await lines(), /Expert side trip\s+₱300 × 2\s+Tent\s+₱250 × 1\s+Total with extras\s+₱3,850\s+After full DP received\s+₱2,850\s+DP due directly\s+₱1,000/, "with extras");
+    has(await p.locator("#live").textContent(), /₱3,850/, "announced");
+    await p.reload(); await settle(p); has(await lines(), /₱3,850/, "after a reload");
+    await p.locator("[data-remove-joiner]").first().click();
+    is(await p.getByLabel("Expert side trip").inputValue(), "1", "extras follow the joiners"); has(await lines(), /Total with extras\s+₱2,050/, "one joiner");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll");
+    await p.evaluate(() => { const r = window.readJoinerFields; window.readJoinerFields = () => ({ companions: [], emergency: { name: "Mom", phone: "+63 917 000 0000" }, booker: { age: "adult" } }); });
+    await p.locator("#agree").check(); await p.locator("#pay-btn").click(); await p.getByText("The server said no.").waitFor();
+    is(JSON.stringify(sent.p_extras), JSON.stringify([{ name: "Expert side trip", price: 300, qty: 1 }, { name: "Tent", price: 250, qty: 1 }]), "sent");
+  });
+  await step("A database without extras yet refuses them plainly, instead of dropping them", async () => {
+    const calls = []; const p = await open({ query: J, answer: q => q.name === "book_trip" ? (calls.push(q.args), { data: null, error: { code: "PGRST202", message: "Could not find the function" } }) : undefined });
+    const err = await p.evaluate(() => TP.book({ tripId: "receipt-test", date: "2099-01-01", size: 1, extras: [{ name: "Tent", price: 250, qty: 1 }] }).then(() => "", e => e.message));
+    is(calls.length, 1, "calls"); is(!!err, true, "error");
+  });
+  await step("My trips and the dashboard: extras are in the balance to bring and the amount to collect", async () => {
+    const X = { extras: [{ name: "Tent", price: 250, qty: 2 }], extras_total: 500 };
+    const local = { ref: "TP-LOCAL", trip_id: "receipt-test", date: "2099-01-01", size: 2, pickup: "Cubao", pickup_time: "2 AM", dp: 1000, balance: 1998, wallet: "GCash", status: "confirmed", companions: [], emergency: null, hold_until: null, dp_sent_at: null, booker: { age: "adult" }, ...X };
+    const j = await open({ query: J, answer: q => q.table === "bookings" && !q.update ? { data: [local], error: null } : undefined });
+    await j.goto(`${base}/mytrips.html${J}`); await settle(j);
+    has(await j.locator(".booking").first().innerText(), /Extras\s+Tent × 2 · ₱500[\s\S]*Bring for balance\s+₱3,498/i, "my trips");
+    const d = await open({ answer: q => q.name === "organizer_bookings" ? { data: [{ ...local, joiner_name: "Ana", joiner_phone: "" }], error: null } : undefined });
+    await d.goto(`${base}/dashboard.html`); await settle(d);
+    has(await d.locator("#joiners-sub").innerText(), /extras: Tent × 2/, "to prepare"); has(await d.locator(".joiners tbody tr").first().innerText(), /Extras: Tent × 2[\s\S]*₱3,498/, "row");
+  });
+  await step("Dashboard: extras are counted whatever they're called, even names JavaScript objects already use", async () => {
+    const x = (name, qty) => ({ name, price: 100, qty });
+    const row = (ref, extras) => ({ ref, trip_id: "receipt-test", date: "2099-01-01", size: 2, pickup: "Cubao", pickup_time: "2 AM", dp: 1000, balance: 1998, wallet: "GCash", status: "confirmed", companions: [], emergency: null, hold_until: null, dp_sent_at: null, booker: { age: "adult" }, joiner_name: ref, joiner_phone: "", extras, extras_total: 300 });
+    const d = await open({ answer: q => q.name === "organizer_bookings" ? { data: [row("TP-A", [x("constructor", 1), x("__proto__", 2)]), row("TP-B", [x("constructor", 2), x("__proto__", 1)])], error: null } : undefined });
+    await d.goto(`${base}/dashboard.html`); await settle(d);
+    has(await d.locator("#joiners-sub").innerText(), /extras: constructor × 3, __proto__ × 3$/, "to prepare");
+  });
+  await step("Organizer: adds a listed and a typed mountain and an extra, fixes mistakes, saves, and edits them again", async () => {
+    let sent; const p = await open({ width: 375, answer: q => { if (q.table === "trips" && q.update) { sent = q.update.details; return { data: null, error: null }; } } });
+    await p.goto(`${base}/organize.html?edit=receipt-test`); await settle(p);
+    await p.locator("#contact").fill("0917 123 4567"); await p.locator("#excl button", { hasText: "Meals" }).click(); await p.evaluate(() => { lists.who.on = ["Couples"]; });
+    const save = () => p.locator('button[form="form"]').click();
+    await p.locator("#add-peak").click(); is(await p.evaluate(() => document.activeElement.getAttribute("aria-label")), "Mountain, extra 1", "focus");
+    await save(); has(await p.locator("#f-mountain-e").innerText(), /Choose each added mountain/, "empty row");
+    await p.getByLabel("Mountain, extra 1").selectOption({ label: "Mt. Batulao" });
+    await p.locator("#add-peak").click(); await p.getByLabel("Mountain, extra 2").selectOption("other");
+    await save(); has(await p.locator("#f-mountain-e").innerText(), /Fill in the name, town/, "typed mountain");
+    await p.getByLabel("Name of mountain 2").fill("mt. batulao"); await p.getByLabel("Town and province of mountain 2").fill("Laurel, Batangas"); await p.getByLabel("Height in MASL of mountain 2").fill("900"); await p.getByLabel("Difficulty of mountain 2").selectOption("7");
+    await save(); has(await p.locator("#f-mountain-e").innerText(), /on this trip twice/, "same mountain");
+    await p.getByLabel("Name of mountain 2").fill("Mt. Steep"); has(await p.locator("#preview").innerText(), /Mt\. Batulao \+ Mt\. Steep[\s\S]*7\/9/, "preview");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll");
+    await p.locator("#add-extra").click(); await p.getByLabel("Name of extra 1").fill("Tent"); await save(); has(await p.locator("#f-incl-e").innerText(), /whole-peso price/, "extra without a price");
+    await p.getByLabel("Price per joiner of extra 1").fill("250"); await save(); await p.getByText("Changes saved").waitFor();
+    is(sent.title, "Local receipt test hike", "main mountain kept"); is(sent.score, 4, "main difficulty kept"); is(sent.level, "moderate", "main level kept");
+    is(sent.peaks.map(x => x.title + x.score).join(), "Mt. Batulao4,Mt. Steep7", "mountains"); is(JSON.stringify(sent.extras), '[{"name":"Tent","price":250}]', "extras");
+    const e = await open({ answer: q => q.table === "trips" && !q.update ? { data: [{ id: "receipt-test", organizer_id: "10000000-0000-0000-0000-000000000001", org_name: "Local Trail Test", status: "published", details: sent }], error: null } : undefined });
+    await e.goto(`${base}/organize.html?edit=receipt-test`); await settle(e);
+    is(await e.locator("#o-name").inputValue(), "Local receipt test hike", "main name"); is(await e.locator("#o-score").inputValue(), "4", "main score");
+    is(await e.getByLabel("Name of mountain 2").inputValue(), "Mt. Steep", "typed mountain back"); is(await e.getByLabel("Price per joiner of extra 1").inputValue(), "250", "extra back");
+    await e.getByLabel("Remove extra 1").click(); is(await e.evaluate(() => document.activeElement.id), "add-extra", "focus after removing the last one");
+  });
+  // ---- Slot alerts (TP-047): Jan 1 is full, Jan 2 has 3 of 10 left
+  const alertDb = (over = {}) => { const st = { alerts: [], calls: [] };
+    st.answer = q => { const custom = over[q.name]; if (custom) return custom;
+      if (q.name === "all_slots") return { data: [["2099-01-01", 0], ["2099-01-02", 3]].map(([date, left_count]) => ({ trip_id: "receipt-test", date, left_count, status: "open" })), error: null };
+      if (q.table === "slot_alerts") return { data: st.alerts, error: null };
+      if (q.name === "set_slot_alert") { st.calls.push(q.args); st.alerts = [{ trip_id: q.args.p_trip, date: q.args.p_date, size: q.args.p_size }]; return { data: {}, error: null }; }
+      if (q.name === "stop_slot_alert") { st.calls.push("stop " + q.args.p_date); st.alerts = []; return { data: null, error: null }; } };
+    return st; };
+  await step("Slot alert: a full date can be chosen, asked about, remembered and stopped, on a phone with the keyboard", async () => {
+    const st = alertDb(), p = await open({ query: J, width: 375, answer: st.answer }); await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    is(await p.locator("#slot-alert").isVisible(), false, "offered on a date with room");
+    await p.locator('.day.full[data-date="2099-01-01"]').focus(); await p.keyboard.press("Enter");
+    is(await p.locator('.day.full').getAttribute("aria-pressed"), "true", "chosen"); is(await p.locator("#reserve").getAttribute("aria-disabled"), "true", "Reserve stays off");
+    has(await p.locator("#others").innerText(), /Jan 2/, "another date is still suggested first"); has(await p.locator("#slot-alert").innerText(), /doesn't reserve a slot/, "explained");
+    await p.getByLabel("Slots you need").selectOption("4"); await p.locator('[data-alert="set"]').focus(); await p.keyboard.press("Enter");
+    await p.getByText("Alert on: 4 slots").waitFor(); is(JSON.stringify(st.calls), '[{"p_trip":"receipt-test","p_date":"2099-01-01","p_size":4}]', "sent"); is(await focused(p), "slot-alert", "focus");
+    is(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "sideways scroll");
+    await p.reload(); await settle(p); await p.locator(".day.full").click(); await p.getByText("Alert on: 4 slots").waitFor();
+    await p.locator('[data-alert="stop"]').click(); await p.getByText("Alert stopped.").waitFor(); is(await p.locator('[data-alert="set"]').isVisible(), true, "offered again"); is(st.calls.at(-1), "stop 2099-01-01", "stopped");
+  });
+  await step("Slot alert: a group bigger than what's left is offered one from the next size up; errors show and can be retried", async () => {
+    const p = await open({ query: J, answer: alertDb({ set_slot_alert: { data: null, error: { message: "There are enough slots now. Reload the page to reserve them." } } }).answer }); await p.goto(`${base}/trip.html${J}#receipt-test`); await settle(p);
+    await p.locator("#plus").click(); is(await p.locator("#slot-alert").isVisible(), false, "2 of 3"); await p.locator("#plus").click();
+    is((await p.locator("#sa-size option").allInnerTexts()).join(), "4,5,6,7,8,9,10", "sizes"); await p.locator('[data-alert="set"]').click(); await p.getByText("There are enough slots now.").waitFor();
+    is(await p.locator('[data-alert="set"]').isEnabled(), true, "can retry");
+  });
+  await step("Slot alert: not offered to the trip's organizer, on a closed date, or before the database has alerts", async () => {
+    const full = async (answer, query = J) => { const p = await open({ query, answer }); await p.goto(`${base}/trip.html${query}#receipt-test`); await settle(p); const d = p.locator(".day.full"); if (await d.count()) await d.first().click(); return p.locator("#slot-alert").isVisible(); };
+    const st = alertDb(); is(await full(st.answer, ""), false, "organizer");
+    is(await full(q => q.table === "slot_alerts" ? no : st.answer(q)), false, "older database");
+    is(await full(q => q.name === "all_slots" ? { data: [{ trip_id: "receipt-test", date: "2099-01-01", left_count: 0, status: "closed" }], error: null } : st.answer(q)), false, "closed date");
+  });
+  await step("My trips: waiting alerts can be stopped, and an opened slot leads to the trip and is marked read", async () => {
+    let read; const st = alertDb(); st.alerts = [{ trip_id: "receipt-test", date: "2099-01-01", size: 2 }];
+    const p = await open({ query: J, width: 375, answer: q => q.table === "joiner_activity" && !q.count ? { data: [{ id: 901, trip_id: "receipt-test", date: "2099-01-02", kind: "slots_open", summary: "Slots opened on Local receipt test hike, Fri, Jan 2: 3 left, and you asked for 2. This alert doesn't hold them, so reserve soon.", created_at: "2026-12-29T00:00:00Z", read_at: null }], error: null } : q.name === "mark_joiner_activity_read" ? (read = q.args.p_ids, { data: 1, error: null }) : st.answer(q) });
+    await p.goto(`${base}/mytrips.html${J}`); await settle(p);
+    has(await p.locator("#sa-list").innerText(), /Local receipt test hike[\s\S]*Jan 1[\s\S]*2 slots/, "listed"); await p.locator("[data-sa]").click(); await p.locator("#sa-sec").waitFor({ state: "hidden" }); is(st.calls.at(-1), "stop 2099-01-01", "stopped"); is(await focused(p), "main", "focus");
+    await p.getByRole("button", { name: /^View trip/ }).click(); await p.waitForURL(/trip\.html/); is(String(read), "901", "marked read");
+  });
   const older = await open({ query: J, answer: q => q.name === "closed_departures" ? { data: null, error: { message: "Could not find the function" } } : undefined });
   await step("A database without closures yet: pages still load and dates are bookable", async () => {
     await older.goto(`${base}/trip.html${J}#receipt-test`); await settle(older);

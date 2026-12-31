@@ -271,7 +271,7 @@ function render() {
     if (level === "moderate-up" ? t.level === "easy" : level !== "all" && t.level !== level) continue;
     if (![...tagsOn].every(tag => t.tags.includes(tag))) continue;
     if (kind && t.kind !== kind) continue;
-    if (where && !(t.title + " " + t.place).toLowerCase().includes(where)) continue;
+    if (where && ![t.title, t.place, ...t.peaks.map(p => p.place)].join(" ").toLowerCase().includes(where)) continue;
     if (pickup && !t.pickups.some(p => atPickup(p, pickup))) continue;
     const dep = t.departures.find(([d, left]) => left >= size && d >= from && d <= to);
     if (dep) matches.push([t, dep]);

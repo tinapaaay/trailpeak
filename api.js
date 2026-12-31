@@ -69,6 +69,33 @@ function tpCleanTrack(t) {
   return { points: t.points.map(p => [p[0], p[1], heights ? p[2] : null, p[3]]), breaks, km: t.km, gain: heights ? t.gain : null, high: heights ? t.high : null, low: heights ? t.low : null, recorded: day(t.recorded), added: day(t.added) };
 }
 const TP_NUM_FIELDS = ["fee", "dp", "group", "masl", "score", "reviews", "rating", "orgTrips"];
+const levelOf = score => score <= 3 ? "easy" : score <= 5 ? "moderate" : score <= 7 ? "hard" : "expert";
+// Several mountains on one trip (TP-045, ADR-022): the main one is the trip's own title, height and
+// difficulty; the others are in `peaks`. Joiners climb them all, so the trip shows every name, the
+// highest height and the hardest difficulty. The main mountain's own facts stay in main*.
+const MAX_PEAKS = 3, MAX_EXTRAS = 6;
+function tpCombinePeaks(d) {
+  d.mainTitle = d.title; d.mainMasl = d.masl; d.mainScore = d.score;
+  if (!d.peaks.length) return d;
+  d.title = [d.title, ...d.peaks.map(p => p.title)].join(" + ");
+  d.masl = Math.max(d.masl, ...d.peaks.map(p => p.masl));
+  const hardest = Math.max(...d.peaks.map(p => p.score));
+  if (hardest > d.score) { d.score = hardest; d.level = levelOf(hardest); }
+  return d;
+}
+const tpText = (v, max) => typeof v === "string" ? v.trim().slice(0, max) : "";
+function tpCleanPeaks(v) {
+  return (Array.isArray(v) ? v : []).filter(p => p && typeof p === "object")
+    .map(p => ({ title: tpText(p.title, 60), place: tpText(p.place, 60), masl: Math.round(Number(p.masl)) || 0, score: Math.round(Number(p.score)) || 0, own: p.own === true }))
+    .filter(p => p.title && p.masl > 0 && p.score >= 1 && p.score <= 9).slice(0, MAX_PEAKS);
+}
+// Optional extras a joiner can add when reserving. They never change the difficulty.
+function tpCleanExtras(v) {
+  const seen = new Set();
+  return (Array.isArray(v) ? v : []).filter(x => x && typeof x === "object")
+    .map(x => ({ name: tpText(x.name, 60), price: Number(x.price) }))
+    .filter(x => x.name && Number.isInteger(x.price) && x.price >= 1 && x.price <= 99999 && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase())).slice(0, MAX_EXTRAS);
+}
 function tpCleanDetails(raw) {
   const d = { ...(raw && typeof raw === "object" ? raw : {}) };
   delete d.page; delete d.photoUrl; delete d.length;
@@ -81,12 +108,14 @@ function tpCleanDetails(raw) {
   const list = v => Array.isArray(v) ? v : [];
   d.tags = TRIP_TAGS.filter(t => list(d.tags).includes(t));   // known tags only, always in the same order
   d.track = tpCleanTrack(d.track);
+  d.peaks = tpCleanPeaks(d.peaks);
+  d.extras = tpCleanExtras(d.extras);
   d.gallery = list(d.gallery).filter(g => Array.isArray(g) && /^https:\/\//.test(g[0] || ""));
   d.pickups = list(d.pickups).filter(p => p && typeof p === "object");
   d.reviewList = list(d.reviewList).filter(r => Array.isArray(r) && !Number.isNaN(new Date(r[1]).getTime()))
     .map(([name, date, stars, text]) => [name, date, Math.min(5, Math.max(1, Math.round(Number(stars)) || 1)), text]);
   if (d.notice && !(Array.isArray(d.notice) && /^[a-z-]{1,20}$/.test(d.notice[0] || ""))) delete d.notice;
-  return d;
+  return tpCombinePeaks(d);
 }
 
 TP.applyTo = function (trips) {
@@ -118,8 +147,10 @@ function tpBooking(b, receipts = null) {
   return { ref: b.ref, tripId: b.trip_id, date: b.date, size: b.size, pickup: b.pickup, pickupTime: b.pickup_time,
     holdUntil: b.hold_until || null, dpReference: b.dp_reference || null, dpSentAt: b.dp_sent_at || null, expiredAt: b.expired_at || null,
     dp: b.dp, expectedDp: b.dp, receivedDp: receipts === null ? null : (receipt?.amount || 0),
-    receipt, paymentsReady: receipts !== null, totalFee: b.dp + b.balance,
-    balance: receipts === null ? null : b.dp + b.balance - (receipt?.amount || 0), wallet: b.wallet, walletNumber: b.wallet_number, names: b.names || "",
+    receipt, paymentsReady: receipts !== null, totalFee: b.dp + b.balance + (b.extras_total || 0),
+    // Extras picked with the booking (TP-045): paid on meetup day, on top of the event fee.
+    extras: b.extras || [], extrasTotal: b.extras_total || 0,
+    balance: receipts === null ? null : b.dp + b.balance + (b.extras_total || 0) - (receipt?.amount || 0), wallet: b.wallet, walletNumber: b.wallet_number, names: b.names || "",
     listed: b.listed, displayName: b.display_name, status: b.status, refundStatus: b.refund_status || "none", moved: b.moved, note: b.note, bookedAt: b.created_at,
     companions: b.companions || [], emergency: b.emergency || null, booker: b.booker || { age: "adult" } };
 }
@@ -363,9 +394,11 @@ const tpErr = e => {
 TP.book = async p => {
   const base = { p_trip: p.tripId, p_date: p.date, p_size: p.size, p_pickup: p.pickup, p_pickup_time: p.pickupTime,
     p_wallet: p.wallet, p_wallet_number: p.walletNumber, p_listed: !!p.listed };
-  let { data, error } = await TP.db.rpc("book_trip", { ...base, p_names: "", p_companions: p.companions || [], p_emergency: p.emergency || null, p_booker: p.booker || null, p_request: p.requestId || null });
+  let { data, error } = await TP.db.rpc("book_trip", { ...base, p_names: "", p_companions: p.companions || [], p_emergency: p.emergency || null, p_booker: p.booker || null, p_request: p.requestId || null,
+    ...(p.extras?.length ? { p_extras: p.extras } : {}) });
   // Database not updated yet (schema.sql not re-run): book the old way, with names as plain text.
-  if (error && error.code === "PGRST202") {
+  // Never with extras: they'd be dropped without the joiner knowing.
+  if (error && error.code === "PGRST202" && !p.extras?.length) {
     ({ data, error } = await TP.db.rpc("book_trip", { ...base, p_names: (p.companions || []).map(c => c.name).join(", ") }));
   }
   if (error) throw tpErr(error);
@@ -517,6 +550,20 @@ TP.markJoinerActivityRead = async (ids = null) => {
     const { error } = await TP.db.rpc("mark_joiner_activity_read", { p_ids: ids });
     if (error) throw tpErr(error);
   } finally { TP.updatesGen++; TP.updatesSaving--; }
+};
+// Slot alerts (TP-047): "tell me if slots open on this full date". Sent once, as an update in My trips.
+TP.slotAlerts = async () => {
+  const { data, error } = await TP.db.from("slot_alerts").select("trip_id, date, size").is("sent_at", null).order("date");
+  if (error) throw tpErr(error);
+  return (data || []).filter(a => !isPastDate(a.date)).map(a => ({ tripId: a.trip_id, date: a.date, size: a.size }));
+};
+TP.setSlotAlert = async (tripId, date, size) => {
+  const { error } = await TP.db.rpc("set_slot_alert", { p_trip: tripId, p_date: date, p_size: size });
+  if (error) throw tpErr(error);
+};
+TP.stopSlotAlert = async (tripId, date) => {
+  const { error } = await TP.db.rpc("stop_slot_alert", { p_trip: tripId, p_date: date });
+  if (error) throw tpErr(error);
 };
 // Keep the unread count right while a page stays open (TP-070): at most one small request per
 // `minAge` ms, only for a signed-in visitor. My trips also adds the new updates to its list (TP.onUpdates).

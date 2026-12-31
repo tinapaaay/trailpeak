@@ -124,6 +124,12 @@ textarea.input { width: 100%; resize: vertical; }
       <ol class="activity-list" id="upd-list"></ol>
       <button type="button" class="btn btn-secondary label-caps activity-more" id="upd-more" hidden>Show older updates</button>
     </section>
+    <section class="activity" id="sa-sec" aria-labelledby="sa-h" hidden>
+      <div class="activity-head"><h2 id="sa-h" tabindex="-1">Slot alerts</h2></div>
+      <p class="note">You'll get one update here if enough slots open. An alert doesn't reserve a slot.</p>
+      <ul class="activity-list" id="sa-list"></ul>
+      <p class="note" id="sa-err" role="alert"></p>
+    </section>
     <section aria-labelledby="up-h"><h2 class="sr" id="up-h">Upcoming trips</h2><div id="upcoming"></div></section>
     <section id="past-sec" hidden aria-labelledby="past-h"><h2 id="past-h" style="margin-bottom:var(--space-md)">Past trips</h2><div id="past" style="display:grid;gap:var(--space-md)"></div></section>
     <section id="cx-sec" hidden aria-labelledby="cx-h"><h2 id="cx-h" style="margin-bottom:var(--space-md)">Cancelled</h2><div id="cancelled" style="display:grid;gap:var(--space-md)"></div></section>
@@ -189,6 +195,7 @@ function renderUpdates() {
   $("upd-list").innerHTML = updates.map(a => `<li class="${a.read_at ? "" : "unread"}" data-upd-item="${esc(String(a.id))}" tabindex="-1"><div><p>${esc(a.summary)}</p>`
     + `<p class="meta">${a.read_at ? "" : '<span class="tag-new">New</span> '}${esc(updTime(a.created_at))}</p></div>`
     + (refs.has(a.booking_ref) ? `<button type="button" class="btn btn-secondary label-caps" data-upd="${esc(String(a.id))}" data-upd-ref="${esc(a.booking_ref)}">View booking<span class="sr"> for ${esc(a.date ? nice(a.date) : a.booking_ref)}</span></button>`
+      : a.kind === "slots_open" && tripById(a.trip_id) ? `<button type="button" class="btn btn-secondary label-caps" data-upd="${esc(String(a.id))}" data-upd-trip="${esc(a.trip_id)}">View trip<span class="sr"> for ${esc(nice(a.date))}</span></button>`
       : a.read_at ? "" : `<button type="button" class="link-btn" data-upd="${esc(String(a.id))}">Mark as read<span class="sr">: ${esc(a.summary)}</span></button>`)
     + `</li>`).join("");
   // Keep the count on the avatar in step.
@@ -206,6 +213,24 @@ async function loadUpdates(older = false) {
   renderUpdates();
   return added;
 }
+// Slot alerts still waiting (TP-047), so they can be stopped from here too.
+let slotAlerts = [];
+function renderSlotAlerts() {
+  $("sa-sec").hidden = !slotAlerts.length;
+  $("sa-list").innerHTML = slotAlerts.map((a, i) => { const T = tripById(a.tripId), name = T ? T.title : "A trip that isn't listed now";
+    return `<li><div><p><strong>${esc(name)}</strong></p><p class="meta">${nice(a.date)} · ${a.size} ${a.size === 1 ? "slot" : "slots"}</p></div>
+      <button type="button" class="link-btn" data-sa="${i}">Stop alert<span class="sr">: ${esc(name)}, ${nice(a.date)}</span></button></li>`; }).join("");
+}
+async function loadSlotAlerts() { slotAlerts = await TP.slotAlerts(); renderSlotAlerts(); }
+if (user) loadSlotAlerts().catch(() => { /* older database: no alerts */ });
+$("sa-list").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-sa]"), a = btn && slotAlerts[btn.dataset.sa]; if (!a) return;
+  btn.disabled = true; $("sa-err").textContent = "";
+  try {
+    await TP.stopSlotAlert(a.tripId, a.date); slotAlerts = slotAlerts.filter(x => x !== a); renderSlotAlerts();
+    $("live").textContent = "Alert stopped."; (slotAlerts.length ? $("sa-h") : $("live").closest("main")).focus();
+  } catch (err) { btn.disabled = false; $("sa-err").textContent = err.message; }
+});
 if (user) loadUpdates().catch(() => { /* older database: no updates */ });
 // The count changed while the page was open (TP-070): add the new updates on top, keep the older ones
 // already shown, and keep keyboard focus.
@@ -220,6 +245,7 @@ TP.onUpdates = async n => {
   const at = document.activeElement, item = at?.closest?.("[data-upd-item]")?.dataset.updItem, onButton = !!at?.dataset?.upd;
   renderUpdates();
   if (item) { const li = document.querySelector(`[data-upd-item="${item}"]`); ((onButton && li?.querySelector("[data-upd]")) || li)?.focus(); }
+  if (added.some(a => a.kind === "slots_open")) loadSlotAlerts().catch(() => {});
   if (added.length) $("live").textContent = `${added.length} new ${added.length === 1 ? "update" : "updates"}.`;
 };
 document.addEventListener("click", async e => {
@@ -247,6 +273,11 @@ document.addEventListener("click", async e => {
   // Opening an update takes you to its booking and marks it read (shown at once; undone if saving
   // fails). "Mark as read" (no booking to open) keeps focus on that update.
   const item = updates.find(a => String(a.id) === t.dataset.upd);
+  if (t.dataset.updTrip) {   // slots opened (TP-047): go to the trip even if marking it read fails
+    TP.dirty = true; t.disabled = true;
+    if (item && !item.read_at) await Promise.race([TP.markJoinerActivityRead([item.id]).catch(() => {}), new Promise(ok => setTimeout(ok, 2000))]);
+    location.href = `trip.html#${t.dataset.updTrip}`; return;
+  }
   if (t.dataset.updRef) document.getElementById(`bh-${t.dataset.updRef}`)?.focus();
   if (item && !item.read_at) {
     item.read_at = now; updUnread = Math.max(0, updUnread - 1); renderUpdates();
@@ -370,6 +401,7 @@ function card(b) {
         <div><dt>Joiners</dt><dd>${b.size}${b.size > 1 && !cancelled ? `<span class="group"> · ${esc(group)}</span>` : ""}</dd></div>
         <div><dt>DP record</dt><dd>${b.paymentsReady ? `${peso(b.receivedDp)} / ${peso(b.expectedDp)} · ${DP_STATES[pay]}` : "Unavailable: refresh after the database update"}</dd></div>
         ${b.status === "cancelled" && refundText(b.refundStatus) ? `<div><dt>DP refund</dt><dd>${refundText(b.refundStatus)}</dd></div>` : ""}
+        ${b.extras.length ? `<div><dt>Extras</dt><dd>${esc(b.extras.map(x => `${x.name} × ${x.qty}`).join(", "))} · ${peso(b.extrasTotal)}</dd></div>` : ""}
         ${cancelled || isPast ? "" : `<div><dt>Bring for balance</dt><dd>${b.balance === null ? "Unavailable" : peso(b.balance)}</dd></div>`}
       </dl>
       ${b.paymentsReady && (b.receipt?.amount || pay === "pending") ? `<p class="note">${b.receipt?.amount ? `Recorded by the organizer · ${esc(b.receipt.method)}${b.receipt.reference ? ` · ref ${esc(b.receipt.reference)}` : ""} · received ${new Date(b.receipt.received_at).toLocaleString("en-PH", {timeZone:"Asia/Manila"})} PHT.` : `Pay the ${peso(b.expectedDp)} DP directly to ${esc(T.org)} and ask them to record receipt.`} TrailPeak does not verify wallet transfers or send payouts.</p>` : ""}
