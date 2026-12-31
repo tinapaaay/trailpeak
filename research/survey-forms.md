@@ -79,8 +79,10 @@ Issue: #26 (TP-021). Two forms built from `interview-guide.md`. Copy each questi
    Checkboxes: Messenger · Post comments · Text/SMS · Friends of friends · Instagram · TikTok · Other…
 4. **About how many messages did one booking take, from "Hm po?" to confirmed?**
    Multiple choice: 1–5 · 6–15 · 16–30 · More than 30
-5. **On a busy booking day, about how many minutes do you spend on bookings (replying, checking DPs, updating the list)?** ⭐
+5. a. **On your last busy booking day, about how many minutes did you spend on bookings (replying, checking DPs, updating the list)?** ⭐
    Short answer (number of minutes)
+   b. **About how many bookings did you handle that day?** ⭐
+   Short answer (number)
    *Help text:* "Your best guess is fine."
 
 ### Section 2: DP and slots
@@ -112,7 +114,7 @@ Issue: #26 (TP-021). Two forms built from `interview-guide.md`. Copy each questi
 18. **What's the most annoying part of running joiner trips right now?** Paragraph
 19. **Can we do a 15-minute call?** Short answer: "Messenger name, mobile or email, and good days/times."
 
-⭐ Question 5 is the **baseline** for the pilot decision (#29): it needs at least 30% less admin time per booking. Ask it the same way after the pilot.
+⭐ Questions 5a and 5b are the **baseline** for the pilot decision (#29), which needs at least 30% less admin time per booking: 5a ÷ 5b is the minutes per booking. Ask both before an organizer starts on TrailPeak, and the same way after the pilot. See [the pilot decision](../docs/pilot-decision.md).
 
 ---
 
@@ -129,5 +131,5 @@ If there's time: "Who decides a refund, and how fast does it go out?"
 ## After the responses come in
 
 - Google Forms → **Responses → Link to Sheets** for one spreadsheet per form.
-- For each organizer, copy question 5 (minutes per booking) into the pilot baseline in issue #29.
+- For each organizer, keep 5a and 5b in your private sheet, and put only the totals in issue #29 (this repository is public).
 - Note anything that contradicts the PRD (6-hour DP hold, fees, maps) and update the PRD's open decisions.
