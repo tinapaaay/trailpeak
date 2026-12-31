@@ -639,9 +639,9 @@ async function start() {
   const extrasText = list => list.map(x => `${x.name} × ${x.qty}`).join(", ");
   const extrasLine = b => b.extras?.length ? `<p class="meta">Extras: ${esc(extrasText(b.extras))}</p>` : "";
   function extrasOf(s) {
-    const sum = {};
-    s.bookings.forEach(b => (b.extras || []).forEach(x => { sum[x.name] = (sum[x.name] || 0) + x.qty; }));
-    return Object.entries(sum).map(([name, qty]) => ({ name, qty }));
+    const sum = new Map();   // a Map, not {}: an extra may be called "constructor"
+    s.bookings.forEach(b => (b.extras || []).forEach(x => sum.set(x.name, (sum.get(x.name) || 0) + x.qty)));
+    return [...sum].map(([name, qty]) => ({ name, qty }));
   }
   const missingOf = b => b.source ? 0 : Math.max(0, b.size - 1 - (b.companions || []).length);
   const detailsGone = date => date < isoAddDays(manilaToday(), -30);
