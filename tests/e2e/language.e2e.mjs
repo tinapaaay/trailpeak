@@ -42,7 +42,7 @@ try {
     const page = await ctx.newPage(); page.on("pageerror", note);
     await page.route("**/config.js", async r => {
       const res = await r.fetch();
-      await r.fulfill({ response: res, body: (await res.text()).replace("session:{user:{id:testId,email:'synthetic@example.test'}}", "session:null").replace(/if\(JSON\.parse\(localStorage\.getItem\('trailpeak\.user'\).*?\n/, "\n") });
+      await r.fulfill({ response: res, body: (await res.text()).replace("session:{user:{id:testId,email:'synthetic@example.test'}}", "session:null").replace("auth:{getSession", "auth:{onAuthStateChange:()=>{},getSession").replace(/if\(JSON\.parse\(localStorage\.getItem\('trailpeak\.user'\).*?\n/, "\n") });
     });
     await page.goto(`${base}/index.html`); await loaded(page);
     check("starts in English, with the switch in the header", await page.evaluate(() => document.documentElement.lang === "en" && /Upcoming trips/.test(document.body.innerText)) && await page.locator(".lang-btn").isVisible());
@@ -54,6 +54,15 @@ try {
     await page.goto(`${base}/signin.html`); await page.waitForTimeout(500);
     check("the choice is remembered on the next page", await page.evaluate(() => document.documentElement.lang === "fil" && /Mag-sign in o gumawa ng account/.test(document.body.innerText)));
     check("Sign in: no English left", !(await leftovers(page)).length, await leftovers(page));
+    // A sign-in email that fails (TP-006): says so, stays on the form, and can be tried again.
+    await page.evaluate(() => { window.sends = []; TP.db.auth.signInWithOtp = async () => ({ error: sends.shift() || null }); sends.push({ status: 500, message: "Failed to send email" }); TP.track = () => {}; });
+    await page.locator("#go-email").click(); await page.fill("#email", "ana@example.test");
+    const submit = page.locator('#step-email button[type="submit"]'); await submit.click(); await page.waitForTimeout(300);
+    check("failed sign-in email: says so in Filipino, never 'sent'", /Hindi namin naipadala ang sign-in email/.test(await page.locator("#email-err").innerText()) && !await page.locator("#step-sent").isVisible() && !(await leftovers(page)).length, await leftovers(page));
+    await submit.click(); await page.waitForTimeout(300);
+    check("trying again works", await page.locator("#step-sent").isVisible());
+    const again = await page.evaluate(async () => { sends.push({ status: 429, message: "For security purposes, you can only request this after 37 seconds." }); resendLink(); await new Promise(r => setTimeout(r, 200)); return document.querySelector("#sent-err").innerText; });
+    check("failed resend: says so in Filipino", /Kapapadala lang ng link/.test(again) && !(await leftovers(page)).length, [again, await leftovers(page)]);
     await page.goto(`${base}/signin.html?as=organizer`); await page.waitForTimeout(500);
     check("Sign in as an organizer: no English left", !(await leftovers(page)).length, await leftovers(page));
     await Promise.all([page.waitForEvent("load"), page.locator(".lang-row button").click()]);

@@ -337,16 +337,20 @@ TP.sendCode = async email => {
   const back = new URL("signin.html" + (/[?&]as=organizer\b/.test(location.search) ? "?as=organizer" : ""), location.href).href;
   let error;
   try { ({ error } = await TP.db.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: back } })); }
-  catch (e) { error = e || new Error("network"); }
-  // A failed send must say so and say what to do next; never a "link sent" message (TP-006).
-  if (error) {
-    const m = String(error.message || "");
-    if (/rate|limit|seconds/i.test(m)) throw new Error("Too many emails sent just now. Wait a few minutes, then try again.");
-    if (/fetch|network|failed to|timeout/i.test(m) || error.status === 0) throw new Error("We couldn't reach the server, so no email was sent. Check your internet connection and try again.");
-    if (/invalid/i.test(m) && /email/i.test(m)) throw new Error("That email address doesn't look right. Check it for typos and try again.");
-    throw new Error("We couldn't send the sign-in email, so no link is on its way. Try again in a few minutes, check the address, or use Google sign-in instead.");
-  }
+  catch { error = { status: 0 }; }
+  if (error) throw new Error(tpSendProblem(error));
 };
+// Why a sign-in email wasn't sent, and what to do next (TP-006). Goes by the status and code Supabase
+// sends, not words in its message: "generate" contains "rate", and a mail server can also have "failed to" send.
+function tpSendProblem({ status, code, message = "" }) {
+  if (!status) return "We couldn't confirm the email was sent. Check your internet connection, then try again.";
+  if (status === 429) return /after \d+ seconds?/.test(message)
+    ? "A link was sent a moment ago. Wait a minute before asking for another."
+    : "Too many emails sent just now. Wait a few minutes, then try again.";
+  if (code === "email_address_invalid" || code === "validation_failed" || /^(Email address ".*" is invalid|Unable to validate email address)/.test(message))
+    return "That email address doesn't look right. Check it for typos, then try again.";
+  return "We couldn't send the sign-in email. Check the address, then try again in a few minutes.";
+}
 // Which sign-in methods are turned on in Supabase (Authentication → Sign In / Providers).
 TP.providers = async () => {
   try {
