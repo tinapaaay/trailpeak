@@ -638,6 +638,21 @@ try {
     await p.locator("#reset").click(); is(await titles(p), "easy1 hard1 receipt-test", "after clearing");
     is(await p.locator('#tag-filters [aria-pressed="true"]').count(), 0, "tags still on");
   });
+  await step("Search: region shortcuts narrow the trips, work with the other filters, and Clear search resets them", async () => {
+    const p = await open({ query: J, width: 375, answer: tagged({ "receipt-test": { place: "Nasugbu, Batangas" }, pulag1: { place: "Kabayan, Benguet", level: "hard", score: 7 }, twin1: { place: "Tanay, Rizal", peaks: [{ title: "Mt. Ulap", place: "Itogon, Benguet", masl: 1846, score: 3 }] }, typed1: { place: "Somewhere nice" } }) });
+    const row = p.locator("#region-filters"), on = row.locator('[aria-pressed="true"]');
+    is((await row.locator("button").allInnerTexts()).join(), "Cordillera,Calabarzon", "only regions in use, north to south");
+    const n = async () => p.locator("#grid .card-title").count();
+    await press(p, "Cordillera"); is(await n(), 2, "Cordillera, with the twin hike"); has(await p.locator("#count").innerText(), /^2 trips/, "announced count");
+    await press(p, "Calabarzon"); is(await n(), 2, "Calabarzon"); is(await on.count(), 1, "one at a time");
+    await press(p, "Hard"); is(await n(), 0, "with difficulty"); has(await p.locator(".empty").innerText(), /another region/, "hint");
+    await p.locator("#reset").click(); is(await n(), 4, "after clearing"); is(await on.count(), 0, "still on");
+    await press(p, "Cordillera"); await press(p, "Cordillera"); is(await n(), 4, "tapped again");
+  });
+  await step("Search: with trips in one region there's no region row", async () => {
+    const p = await open({ query: J, answer: tagged({ "receipt-test": { place: "Nasugbu, Batangas" }, other: { place: "Tanay, Rizal" } }) });
+    is(await p.locator("#region-filters").isVisible(), false, "row"); is(await p.locator("#grid .card-title").count(), 2, "trips");
+  });
   // ---- Trail recordings (TP-036)
   // A loop: 1,200 points, up 300 m and down again. ele: height for point i, or null for none.
   const gpx = ({ n = 1200, ele = i => 500 + 300 * Math.sin(Math.PI * i / (n - 1)), lat = 14.04, head = "", time = true } = {}) => `<?xml version="1.0"?>${head}<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Home to summit</name><trkseg>${Array.from({ length: n }, (_, i) => {

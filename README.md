@@ -38,6 +38,7 @@ Joiner hikes in the Philippines are organized in Facebook groups: long hand-type
 - `styles.css`: shared tokens and components used by every page
 - `trips.js`: details for every trip (shared by search and trip pages)
 - `cards.js`: shared trip card code
+- `regions.js`: which region a trip is in, from its province
 - `auth.js`: mock accounts and bookings kept in the browser, and the header account menu
 - `build.py`: makes a self-contained copy in `site/` (downloads photos locally) for hosts that block outside images
 

@@ -192,6 +192,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .results-head p { color: var(--color-secondary); font-size: 15px; }
 .filters { display: flex; gap: var(--space-sm); flex-wrap: wrap; margin-bottom: var(--space-lg); }
 .filters[hidden] { display: none; }
+#region-filters { margin-bottom: var(--space-sm); }   /* one group with the difficulty row below */
 .filter { white-space: nowrap; flex: none; min-height: 44px; }
 .post-link { display: none; padding: var(--space-sm) var(--space-md); min-height: 44px; }
 /* Organizers: a Dashboard button in the header on every page, with an unread count. */
