@@ -96,6 +96,7 @@ TpLang.load({
   "This browser can't share a location. Choose your area instead.": "Hindi makapagbahagi ng lokasyon ang browser na ito. Piliin na lang ang lugar mo.",
   "Couldn't find your location. Choose your area instead.": "Hindi mahanap ang lokasyon mo. Piliin na lang ang lugar mo.",
   "Filter by difficulty": "I-filter ayon sa hirap",
+  "Filter by region": "I-filter ayon sa rehiyon",
   "Filter by trip tag": "I-filter ayon sa tag ng trip",
   "All": "Lahat",
   "Easy": "Madali",
@@ -120,6 +121,8 @@ TpLang.load({
   "1 trip · sorted by next meetup": "1 trip · ayon sa susunod na kitaan",
   "No trips match yet": "Wala pang tugmang trip",
   "Try another date, a different pick-up point, or fewer joiners.": "Subukan ang ibang petsa, ibang pick-up point, o mas kaunting joiner.",
+  "Try another date, a different pick-up point, another region, or fewer joiners.": "Subukan ang ibang petsa, ibang pick-up point, ibang rehiyon, o mas kaunting joiner.",
+  "Try another date, a different pick-up point, another region, fewer tags, or fewer joiners.": "Subukan ang ibang petsa, ibang pick-up point, ibang rehiyon, mas kaunting tag, o mas kaunting joiner.",
   "Try another date, a different pick-up point, fewer tags, or fewer joiners.": "Subukan ang ibang petsa, ibang pick-up point, mas kaunting tag, o mas kaunting joiner.",
   "Clear search": "I-clear ang search",
   // ---- Trip cards and tags
